@@ -17,6 +17,12 @@ public final class NetworkDiagnostics {
     private final int[] sessions=new int[2];
     private final long[] tcpPolls=new long[2];
     public synchronized void tcpPoll(int family){int i=channel(false,family);tcpPolls[i]=plus(tcpPolls[i],1);}
+    /** Publish one TCP polling cycle atomically, with a single monitor acquisition. */
+    synchronized void tcpCycle(int family,int count){
+        int i=channel(false,family);
+        sessions[i]=Math.max(0,Math.min(4,count));
+        tcpPolls[i]=plus(tcpPolls[i],1);
+    }
     private long rejectedPackets,cacheHits,cacheMisses;
     enum CacheResult { HIT, ABSENT, EXPIRED, BYPASS }
     private final long[] cacheReasons=new long[CacheResult.values().length];

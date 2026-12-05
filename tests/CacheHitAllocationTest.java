@@ -19,6 +19,8 @@ public final class CacheHitAllocationTest {
             boolean exact=candidate.length==original.length&&Arrays.equals(Arrays.copyOfRange(candidate,2,candidate.length),Arrays.copyOfRange(original,2,original.length));
             NetworkDiagnostics d=new NetworkDiagnostics(); byte[] hit=cache.get(candidate,d);
             if((hit!=null)!=exact)throw new AssertionError("hit "+i);
+            byte[] withoutDiagnostics=cache.get(candidate);
+            if(!Arrays.equals(hit,withoutDiagnostics))throw new AssertionError("diagnostic parity "+i);
             int reason=exact?0:DnsCache.eligibleQuestion(candidate)==null?3:1;
             if(d.snapshot().cacheReasons[reason]!=1)throw new AssertionError("reason "+i);
             if(hit!=null){if(hit[0]!=candidate[0]||hit[1]!=candidate[1]||hit[hit.length-1]!=4)throw new AssertionError("ownership");hit[hit.length-1]=0;}

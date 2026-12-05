@@ -330,3 +330,33 @@ Le chantier est intégré aux lots UI 8g–8o ; pas de doublon d'implémentation
 
 
 19o2 / 8o : liste individuelle des sites autorisés, brouillon et validation explicite, retrait confirmé, compatibilité des listes historiques. 251 tests Python dont 91 UI, suite JVM et 43 assertions ExceptionInput, branding et supply-chain réussis. [Audit](UI-UX-AUDIT-19O2.md). Recette Android et écarts UI/UX résiduels ouverts ; prochain lot 20 audit technique et corrections, puis 21.
+
+20a : patch global 18c–19o2 livré séparément sans push ; audit final engagé, garde ciblée de quatre démarrages de traitements UI, suite JVM et 252 Python réussis. [Audit 20a](AUDIT-20A.md). Prochain 20b cycle de vie, erreurs asynchrones et analyse de coût ; portes de qualification, compilation/Lint, recette physique et publication restent ouvertes.
+
+20b1 : diagnostic des autorisations, exclusion mutuelle et interruption coopérative à la sortie ; 253 tests Python et JVM complète réussis. Patch global 19o2 intégré sur distant et CI réussie ; 20a/20b1 locaux, compilation et recette ouvertes. [Audit](AUDIT-20B1.md). Prochain 20b2 : autres traitements asynchrones puis analyse de coût.
+
+20b2 : préparation de rapport interruptible, publication après libération du verrou de campagne, nettoyage du dialogue de comparaison. 254 Python et JVM complète réussis. [Audit](AUDIT-20B2.md). Recette Android ouverte ; prochain audit des performances et mémoire.
+
+20c1 : optimisation ciblée du cache sans diagnostics, mesures JVM comparatives et régression de parité. [Audit](AUDIT-20C1.md). Audit performances non clos ; poursuivre sur le chemin de production et mesurer sur Android.
+
+20c2 : dimensionnement UDP optimisé, 50 000 comparaisons avec la référence, benchmark ciblé et suite hôte réussis. [Audit](AUDIT-20C2.md). Poursuivre la revue des coûts concurrents et la qualification Android ; audit performances non clos.
+
+20c3 : publication cohérente des compteurs TCP avec une acquisition explicite du moniteur par cycle ; parité et concurrence testées. [Audit](AUDIT-20C3.md). Pas de gain physique quantifié ; prochain contre-audit de sécurité, qualification des performances Android toujours ouverte.
+
+
+20d1 : validation structurelle OPT/EDNS renforcée, régression reproduite sur ancien code puis corrigée, 70 075 assertions DNS envelope et suite hôte complète réussies. [Audit](AUDIT-20D1.md). Contre-audit sécurité ouvert ; prochain récupération réseau et mises à jour authentifiées. Recette Android ouverte.
+
+20d2 : verrou de reprise DNS lié à sa sonde ; régression concurrente reproduite et corrigée. Revue ciblée des mises à jour sans changement. 344 assertions RecoveryTest, suite hôte complète réussie. [Audit](AUDIT-20D2.md). Prochain 20d3 confidentialité et sécurité résiduelle ; recette physique ouverte.
+
+
+Lot 20d3 — confidentialité des exports : copie défensive bornée, test de mutation après soumission, revue ciblée manifeste/sauvegardes ; JVM complète et contrôles Python réussis. Recette physique et compilation du delta ouvertes. Prochain 20e, puis consolidation.
+
+20e1 — Recherche des sites autorisés (brouillon intact, indices réels), 255 Python et tous groupes JVM réussis. [Audit](AUDIT-20E1.md). Finition UI/UX et recette physique ouvertes, puis 20f.
+
+20e2a — protection contre l’abandon accidentel des deux éditeurs de sites autorisés ; 256 Python, suite JVM complète, branding et supply-chain réussis. [Audit](AUDIT-20E2A.md). Rotation et recette Android ouvertes ; prochain 20e2b puis consolidation 20f.
+
+20e2b — rétention de brouillon en mémoire uniquement, contrôle de révision et fermeture des dialogues ; 257 Python et JVM complète réussis. [Audit](AUDIT-20E2B.md). Recette Android ouverte ; prochain 20f consolidation technique.
+
+20f1 — contre-audit transversal et inventaire des portes de qualification ; JVM et 257 Python réussis. [Audit](AUDIT-20F1.md). Aucun changement fonctionnel ; 20f2 matrice de recette et preuves, puis patch global.
+
+20f2 — protocole et matrice de recette [RECETTE-20F2.md](RECETTE-20F2.md), [fiche TSV](RECETTE-20F2.tsv). Préparation documentaire uniquement ; prochain 20f3 patch global, CI du commit exact et recette physique.

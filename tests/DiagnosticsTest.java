@@ -25,6 +25,24 @@ public final class DiagnosticsTest {
   NetworkDiagnostics fresh=new NetworkDiagnostics();ok(fresh.snapshot().blocked()==0);ok(fresh.snapshot().mean(0)==0);
   d.complete(0,false,false,-5);ok(d.snapshot().mean(0)==13);d.complete(0,false,false,Long.MAX_VALUE);ok(d.snapshot().rows[0][4]==300000);
   ExecutorService pool=Executors.newFixedThreadPool(4);for(int c=0;c<4;c++){final int index=c;pool.execute(()->{for(int j=0;j<10000;j++)fresh.complete(index,true,false,1);});}pool.shutdown();ok(pool.awaitTermination(10,TimeUnit.SECONDS));ok(fresh.snapshot().blocked()==40000);for(int i=0;i<4;i++)ok(fresh.snapshot().rows[i][0]==10000);
+  NetworkDiagnostics combined=new NetworkDiagnostics(), separate=new NetworkDiagnostics();
+  for(int j=0;j<10000;j++){
+   int family=j%2==0?4:6,count=j%9-2;
+   combined.tcpCycle(family,count);separate.sessions(family,count);separate.tcpPoll(family);
+   NetworkDiagnostics.Snapshot a=combined.snapshot(),b=separate.snapshot();
+   ok(java.util.Arrays.equals(a.sessions,b.sessions)&&java.util.Arrays.equals(a.tcpPolls,b.tcpPolls));
+  }
+  NetworkDiagnostics concurrent=new NetworkDiagnostics();
+  ExecutorService cycles=Executors.newFixedThreadPool(2);
+  Future<?> f4=cycles.submit(()->{for(int j=1;j<=20000;j++)concurrent.tcpCycle(4,j%5);});
+  Future<?> f6=cycles.submit(()->{for(int j=1;j<=20000;j++)concurrent.tcpCycle(6,j%5);});
+  try{for(int j=0;j<10000;j++){
+   NetworkDiagnostics.Snapshot a=concurrent.snapshot();
+   ok(a.sessions[0]==a.tcpPolls[0]%5&&a.sessions[1]==a.tcpPolls[1]%5);
+  }f4.get(10,TimeUnit.SECONDS);f6.get(10,TimeUnit.SECONDS);}
+  finally{cycles.shutdownNow();}
+  ok(concurrent.snapshot().tcpPolls[0]==20000&&concurrent.snapshot().tcpPolls[1]==20000);
+  try{combined.tcpCycle(5,1);throw new AssertionError();}catch(IllegalArgumentException expected){ok(true);}
   System.out.println("Network diagnostics: "+checks+" assertions OK");
  }
 }

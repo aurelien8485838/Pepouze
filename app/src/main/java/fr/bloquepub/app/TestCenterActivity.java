@@ -31,6 +31,7 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
     private CheckBox network;
     private EditText notes;
     private volatile Thread worker;
+    private Thread preparationWorker; // UI-owned; cancel preparation, never an accepted export.
     private Thread importWorker; // UI-owned; interruption is cooperative, not a provider timeout.
     private String automatic;
     private byte[] pendingExport;
@@ -180,7 +181,9 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
         try{completedReport=null;current=null;comparisonText="";refreshComparison();cancelling=false;campaignProgress.setProgress(0);probe().cancelUnfinished();probeStatus.setText(probe().status());captureBaseline();setRunning(true);campaignStatus.setText(R.string.ui_audit_starting);automatic=getString(R.string.ui_audit_starting)+"\n";result.setText(automatic);run.setText(R.string.ui_tests_running);boolean consent=network.isChecked();campaignContext=comparisonContext(consent);
         final StabilityAudit.Sample stabilityStart=stabilitySample();
         worker=new Thread(()->{
-            SelfTest.Report r=new SelfTest.Report();try{
+            SelfTest.Report r=new SelfTest.Report();
+            String output,status; SelfTest.Report completed=null;
+            try{
             long t=SystemClock.elapsedRealtime(),cpu=Debug.threadCpuTimeNanos();long pss=Debug.getPss();
             phase(1,"Contrôles internes");
             try{RuleParser.Parsed p=RuleParser.parseBoth(getAssets().open("domains.txt"));SecurityRulePublication.State live=Rules.current();SelfTest.offline(r,p,live::blocked);}catch(Exception|LinkageError|AssertionError e){r.add("LOCAL-SUITE",SelfTest.Status.FAIL,e.getClass().getSimpleName());}
@@ -203,10 +206,11 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
             phase(6,"Contrôles réseau selon votre choix");SelfTest.network(r,Net::resolve,SystemClock::elapsedRealtime,consent);
             phase(7,"Stabilité");StabilityAudit.run(r,stabilityStart,this::endStabilitySample);
             boolean cancelled=Thread.currentThread().isInterrupted();
-            String output=r.text()+"Durée campagne ms : "+(SystemClock.elapsedRealtime()-t)+"\nCPU thread ms : "+(Debug.threadCpuTimeNanos()-cpu)/1000000+"\nPSS avant/après Kio : "+pss+" / "+Debug.getPss()+"\nCampagne annulée : "+cancelled+"\n";
-            finishCampaign(output,AuditCampaign.summary(r,cancelled,false),cancelled?null:r);
-            }catch(RuntimeException|LinkageError|AssertionError e){finishCampaign(r.text()+"Campagne interrompue par une erreur interne.\n",AuditCampaign.summary(r,Thread.currentThread().isInterrupted(),true),null);}
+            output=r.text()+"Durée campagne ms : "+(SystemClock.elapsedRealtime()-t)+"\nCPU thread ms : "+(Debug.threadCpuTimeNanos()-cpu)/1000000+"\nPSS avant/après Kio : "+pss+" / "+Debug.getPss()+"\nCampagne annulée : "+cancelled+"\n";
+            status=AuditCampaign.summary(r,cancelled,false);completed=cancelled?null:r;
+            }catch(RuntimeException|LinkageError|AssertionError e){output=r.text()+"Campagne interrompue par une erreur interne.\n";status=AuditCampaign.summary(r,Thread.currentThread().isInterrupted(),true);completed=null;}
             finally{CAMPAIGN.release();}
+            finishCampaign(output,status,completed);
         },"pepouze-self-test");worker.start();
         }catch(RuntimeException e){CAMPAIGN.release();finishCampaign("Démarrage impossible.\n","Démarrage impossible — aucun résultat.",null);}
     }
@@ -221,7 +225,7 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Conditions de comparaison")
             .setMessage(R.string.ui_audit_confirm_conditions)
             .setNegativeButton("Annuler",null).setPositiveButton("Confirmer et comparer",(d,w)->{if(!resumed||operationBlocked()||reference!=a||current!=b)return;comparisonText=AuditComparisonText.render(a,b);refreshComparison();}).create();
-        previewDialog=dialog;dialog.show();
+        previewDialog=dialog;dialog.setOnDismissListener(d->{if(previewDialog==dialog)previewDialog=null;});dialog.show();
     }
     private static String memoryDetails(){Debug.MemoryInfo m=new Debug.MemoryInfo();Debug.getMemoryInfo(m);StringBuilder b=new StringBuilder("Mémoire Android (Kio, catégories non nécessairement additives):");for(String key:new String[]{"summary.java-heap","summary.native-heap","summary.code","summary.stack","summary.graphics","summary.private-other","summary.system","summary.total-pss","summary.total-swap"})b.append("\n").append(key).append(": ").append(m.getMemoryStat(key));return b.toString();}
     private void updateReportButtons(){boolean enabled=!running&&!preparingReport&&pendingExport==null;copy.setEnabled(enabled);save.setEnabled(enabled);share.setEnabled(enabled);reportAvailability.setVisibility(enabled?View.GONE:View.VISIBLE);if(!enabled)reportAvailability.setText(running?R.string.ui_audit_wait_tests:preparingReport?R.string.ui_audit_wait_preparation:R.string.ui_audit_wait_destination);}
@@ -283,18 +287,18 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
         final long token=++reportGeneration;
         if(!REPORT_PREPARATION.compareAndSet(false,true)){Toast.makeText(this,"Préparation déjà en cours",Toast.LENGTH_SHORT).show();return;}
         preparingReport=true;updateReportButtons();run.setEnabled(false);
-        try{new Thread(()->{
+        try{preparationWorker=new Thread(()->{
             AuditExport.Prepared value=null;
-            try{if(action==6)value=AuditExport.portable(portable);else{String text=report(app,campaign,memoryReport,manualReport,observations,baselineStats,baselineSnapshot,baselineAt,baselineBattery);value=AuditExport.prepare(action,text,structured);}}catch(IOException|RuntimeException ignored){}finally{REPORT_PREPARATION.set(false);}
+            try{RuleParser.checkInterrupted();if(action==6)value=AuditExport.portable(portable);else{String text=report(app,campaign,memoryReport,manualReport,observations,baselineStats,baselineSnapshot,baselineAt,baselineBattery);value=AuditExport.prepare(action,text,structured);}RuleParser.checkInterrupted();}catch(IOException|RuntimeException ignored){value=null;}finally{REPORT_PREPARATION.set(false);}
             final AuditExport.Prepared output=value;
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
-                preparingReport=false;updateReportButtons();run.setEnabled(!running);
+                preparationWorker=null;preparingReport=false;updateReportButtons();run.setEnabled(!running);
                 if(!resumed||token!=reportGeneration)return;
                 if(output==null){Toast.makeText(this,"Impossible de préparer le rapport.",Toast.LENGTH_LONG).show();return;}
                 deliverReport(action,output);
             });
-        },"bp-report-prepare").start();}catch(RuntimeException e){REPORT_PREPARATION.set(false);preparingReport=false;updateReportButtons();run.setEnabled(!running);Toast.makeText(this,"Impossible de préparer le rapport.",Toast.LENGTH_LONG).show();}
+        },"bp-report-prepare");preparationWorker.start();}catch(RuntimeException e){preparationWorker=null;REPORT_PREPARATION.set(false);preparingReport=false;updateReportButtons();run.setEnabled(!running);Toast.makeText(this,"Impossible de préparer le rapport.",Toast.LENGTH_LONG).show();}
     }
     private void deliverReport(int action,AuditExport.Prepared output){
         ScrollView scroll=new ScrollView(this);
@@ -338,6 +342,6 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
         }catch(RuntimeException e){Toast.makeText(this,"Échec de l’enregistrement",Toast.LENGTH_LONG).show();}
     }
     @Override protected void onResume(){super.onResume();resumed=true;if(probeStatus!=null)probeStatus.setText(probe().status());if(enduranceStatus!=null)enduranceStatus.setText(endurance().status());}
-    @Override protected void onPause(){resumed=false;reportGeneration++;if(importWorker!=null)importWorker.interrupt();if(previewDialog!=null)previewDialog.dismiss();super.onPause();}
-    @Override protected void onDestroy(){Thread t=worker;if(t!=null)t.interrupt();if(importWorker!=null)importWorker.interrupt();super.onDestroy();}
+    @Override protected void onPause(){resumed=false;reportGeneration++;if(preparationWorker!=null)preparationWorker.interrupt();if(importWorker!=null)importWorker.interrupt();if(previewDialog!=null)previewDialog.dismiss();super.onPause();}
+    @Override protected void onDestroy(){Thread t=worker;if(t!=null)t.interrupt();if(preparationWorker!=null)preparationWorker.interrupt();if(importWorker!=null)importWorker.interrupt();super.onDestroy();}
 }

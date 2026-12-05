@@ -18,6 +18,7 @@ final class Rules {
     }
     static boolean exceptionsPending(){return exceptionRevision.pending();}
     static boolean isCurrentExceptionEdit(Object edit){return exceptionRevision.isCurrent(edit);}
+    static Object currentExceptionEdit(){return exceptionRevision.current();}
     private static final class Prepared {
         final RuleParser.Parsed rules;
         final Object revision;

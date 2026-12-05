@@ -17,12 +17,14 @@ final class ReportIo {
         if(data==null||data.length>AuditExport.MAX_BYTES)throw new IllegalArgumentException("Rapport absent ou trop volumineux");
         if (!busy.compareAndSet(false,true)) return false;
         try {
+            // Freeze the explicitly submitted payload before asynchronous destination access.
+            final byte[] snapshot = data.clone();
             new Thread(() -> {
                 boolean ok = false;
                 try {
                     try (OutputStream out = destination.open()) {
                         if (out == null) throw new IOException("Destination indisponible");
-                        out.write(data);
+                        out.write(snapshot);
                     }
                     ok = true;
                 } catch (IOException | RuntimeException ignored) {

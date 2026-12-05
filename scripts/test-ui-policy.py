@@ -22,6 +22,15 @@ def contrast(a, b):
     return (high+.05)/(low+.05)
 
 class UiPolicy(unittest.TestCase):
+    def test_permission_scan_admission_and_cancel(self):
+        s=source('SecurityDiagnosticActivity')
+        scan=s.split('private void visiblePermissions()',1)[1].split('private void exportSecurityReport',1)[0]
+        for marker in ('if(!PERMISSIONS_SCAN.acquire())', 'finally{PERMISSIONS_SCAN.release();}', 'permissionsWorker=null;PERMISSIONS_SCAN.release();', 'R.string.ui_security_scan_busy', 'R.string.ui_security_scan_failed', 'request!=permissionsRequest'):
+            self.assertIn(marker,scan)
+        self.assertGreaterEqual(scan.count('if(Thread.currentThread().isInterrupted())return;'),3)
+        self.assertIn('permissionsWorker.interrupt();permissionsWorker=null;',s)
+        self.assertIn('securityResumed=false;invalidateSecurityDelivery();super.onPause();',s)
+
     def test_security_empty_partial_and_export_feedback(self):
         s=source('SecurityDiagnosticActivity')
         for marker in ('rows.isEmpty()?getString(partial?R.string.ui_security_apps_unavailable:R.string.ui_security_apps_empty)', 'R.plurals.ui_security_apps_count', 'R.string.ui_security_apps_partial', 'app.getString(R.string.ui_security_report_failed)', 'R.string.ui_security_report_lost'):
@@ -281,7 +290,7 @@ class UiPolicy(unittest.TestCase):
         self.assertIn('this::deviceSecurity',main)
         self.assertIn('if(!resumed||operationBlocked())return;deviceSecurity();',center)
         self.assertIn('if(request==SECURITY_EXPORT)receiveSecurityExport(code,data);',shared)
-        self.assertIn('securityResumed=false;permissionsRequest++;super.onPause();',shared)
+        self.assertIn('securityResumed=false;invalidateSecurityDelivery();super.onPause();',shared)
         self.assertIn('!securityResumed||request!=permissionsRequest',shared)
         self.assertNotIn('SecurityDiagnosticActivity',(MAIN/'AndroidManifest.xml').read_text())
         self.assertIn('private static final int SECURITY_EXPORT=12;',shared)
@@ -485,7 +494,7 @@ class UiPolicy(unittest.TestCase):
         s=source('MainActivity');select=s.split('private void selectTab(',1)[1].split('void onBackPressed()',1)[0]
         for marker in ('if(selectedTab==MainTab.PROTECTION){appsRequest++;invalidateSecurityDelivery();}','if(selectedTab==MainTab.ACTIVITY)diagnosticRequest++;','if(selectedTab==MainTab.HOME||selectedTab==MainTab.SETTINGS)installRequest++;'):
             self.assertIn(marker,select)
-        self.assertIn('protected final void invalidateSecurityDelivery(){permissionsRequest++;}',source('SecurityDiagnosticActivity'))
+        self.assertIn('protected final void invalidateSecurityDelivery(){permissionsRequest++;if(permissionsWorker!=null){permissionsWorker.interrupt();permissionsWorker=null;}}',source('SecurityDiagnosticActivity'))
         self.assertIn('if(request!=installRequest)return;',s)
         self.assertIn('if(!resumed||selectedTab!=MainTab.PROTECTION)return;',s)
         self.assertIn('if(selectedTab!=MainTab.ACTIVITY)return;',s)
@@ -688,11 +697,21 @@ class UiPolicy(unittest.TestCase):
             self.assertIn(marker,s)
 
     def test_individual_exception_editor_preserves_draft_and_privacy(self):
-        s=source('MainActivity').split('private void exceptions()',1)[1].split('private void legacyExceptions()',1)[0]
-        for marker in ('ExceptionInput.Draft.listEligible(saved)','legacyExceptions()','PrivacyUi.privateInput(input)','label.setLabelFor(input.getId())','list.setSaveEnabled(false)','draft.add(input.getText().toString())','draft.remove(position)','R.string.ui_domain_remove_title','R.string.ui_domain_finish_input','R.string.ui_domain_apply','ExceptionInput.validate(raw)','applyExceptions(dialog,raw)'):
+        s=source('MainActivity').split('private void exceptions()',1)[1].split('private void legacyExceptions(',1)[0]
+        for marker in ('ExceptionInput.Draft.listEligible(saved)','legacyExceptions(restore)','PrivacyUi.privateInput(input)','label.setLabelFor(input.getId())','list.setSaveEnabled(false)','draft.add(input.getText().toString())','draft.remove(draftIndex)','R.string.ui_domain_remove_title','R.string.ui_domain_finish_input','R.string.ui_domain_apply','ExceptionInput.validate(raw)','applyExceptions(dialog,raw)'):
             self.assertIn(marker,s)
         self.assertNotIn('Rules.saveExceptions',s)
         self.assertLess(s.index('ExceptionInput.validate(raw)'),s.index('applyExceptions(dialog,raw)'))
+
+    def test_exception_discard_guard(self):
+        s=source('MainActivity')
+        self.assertIn('guardExceptionDismiss(dialog,()->!draft.raw().equals(saved)||input.getText().length()!=0)',s)
+        self.assertIn('guardExceptionDismiss(dialog,()->!saved.equals(e.getText().toString()))',s)
+        guard=s.split('private void guardExceptionDismiss(',1)[1].split('private void applyExceptions(',1)[0]
+        for marker in ('setCanceledOnTouchOutside(false)','setCancelable(false)','BUTTON_NEGATIVE','KEYCODE_BACK','if(!dirty.getAsBoolean())','ui_domain_keep_editing','ui_domain_discard'):
+            self.assertIn(marker,guard)
+        self.assertNotIn('Rules.saveExceptions',guard)
+        self.assertNotIn('Bundle(',guard)
 
     def test_domain_edit_bound(self):
         s=source('MainActivity').split('private void exceptions()',1)[1].split('private void appExceptions()',1)[0]
@@ -918,5 +937,54 @@ class UiPolicy(unittest.TestCase):
         self.assertLess(s.index('if(checkFailed)'),s.index('if(!ok)'))
         self.assertLess(s.index('if(!ok)'),s.index('Intent.ACTION_VIEW'))
         self.assertIn('if (c == null || !ready(c)) throw new FileNotFoundException',source('Updates'))
+
+    def test_worker_launch_failure_restores_controls_and_never_acknowledges_exception(self):
+        s=source('MainActivity')
+        for name, restore, error in (
+            ('bp-diagnostic', ('diagnosticButton.setEnabled(true)', 'setIfChanged(diagnosticButton,R.string.ui_diagnostic)'), 'ui_diagnostic_failed'),
+            ('bp-app-exceptions', ('appsButton.setEnabled(true)', 'appsButton.setText(R.string.ui_apps)'), 'ui_apps_failed'),
+            ('bp-install-check', ('checkingInstall=false', 'updateInstallControls()'), 'ui_update_check_failed'),
+            ('bp-exceptions', (), 'ui_exceptions_pending'),
+        ):
+            marker='},"'+name+'").start();}catch(RuntimeException e){'
+            self.assertIn(marker,s)
+            failure=s.split(marker,1)[1].split('}',1)[0]
+            for token in restore:
+                self.assertIn(token,failure)
+            self.assertIn('R.string.'+error,failure)
+            self.assertNotIn('ui_exceptions_saved',failure)
+            self.assertNotIn('startActivity(',failure)
+            self.assertNotIn('Rules.load(',failure)
+
+    def test_report_preparation_cancellation_and_campaign_delivery_order(self):
+        s=source('TestCenterActivity')
+        prepare=s.split('private void prepareReport(int action)',1)[1].split('private void deliverReport',1)[0]
+        self.assertIn('preparationWorker=new Thread',prepare)
+        self.assertEqual(prepare.count('RuleParser.checkInterrupted();'),2)
+        self.assertIn('catch(IOException|RuntimeException ignored){value=null;}finally{REPORT_PREPARATION.set(false);}',prepare)
+        self.assertLess(prepare.index('preparationWorker=null;preparingReport=false;'),prepare.index('if(!resumed||token!=reportGeneration)return;'))
+        for method in ('protected void onPause()', 'protected void onDestroy()'):
+            self.assertIn('if(preparationWorker!=null)preparationWorker.interrupt()',s.split(method,1)[1].split('}',1)[0])
+        campaign=s.split('private void start()',1)[1].split('private void finishCampaign',1)[0]
+        self.assertLess(campaign.index('finally{CAMPAIGN.release();}'),campaign.index('finishCampaign(output,status,completed);'))
+        self.assertIn('dialog.setOnDismissListener(d->{if(previewDialog==dialog)previewDialog=null;})',s)
+
+    def test_domain_search_is_private_and_removal_uses_draft_index(self):
+        s=source('MainActivity').split('private void exceptions()',1)[1].split('private void legacyExceptions(',1)[0]
+        for marker in ('PrivacyUi.privateInput(search)', 'searchLabel.setLabelFor(search.getId())', 'draft.matchingIndices(search.getText().toString())', 'int draftIndex=visibleIndices.get(position)', 'draft.remove(draftIndex)', 'R.string.ui_domain_search_empty', 'String raw=draft.raw()'):
+            self.assertIn(marker,s)
+        self.assertNotIn('draft.remove(position)',s)
+        self.assertNotIn('adapter.getFilter()',s)
+
+    def test_exception_rotation_is_memory_only(self):
+        s=source('MainActivity')
+        for marker in ('onRetainNonConfigurationInstance()', 'isChangingConfigurations()', 'getLastNonConfigurationInstance()', 'restore.matches(saved,Rules.currentExceptionEdit())', 'retainedException=null', 'exceptionSnapshot=null', 'restore.input', 'restore.search', 'restore.raw', 'trackExceptionEditor(dialog,', 'new ExceptionInput.EditorTransfer(exceptionSnapshot.get())', '((ExceptionInput.EditorTransfer)retained).take()', 'exceptionConfirmation.dismiss()', 'Rules.isCurrentExceptionEdit(revision)'):
+            self.assertIn(marker,s)
+        state=source('ExceptionInput').split('static final class EditorState',1)[1].split('static final int MAX_CHARS',1)[0]
+        for forbidden in ('Bundle','Context','Activity','View','Serializable','Parcelable'):
+            self.assertNotIn(forbidden,state)
+        save=s.split('void onSaveInstanceState(Bundle out)',1)[1].split('private void protectionHelp',1)[0]
+        self.assertNotIn('retainedException',save)
+        self.assertNotIn('exceptionSnapshot',save)
 
 if __name__ == '__main__': unittest.main(verbosity=2)

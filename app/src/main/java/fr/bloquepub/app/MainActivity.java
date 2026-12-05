@@ -18,6 +18,29 @@ public final class MainActivity extends SecurityDiagnosticActivity {
     private final ScrollView[] pages=new ScrollView[MainTab.values().length];
     private final Button[] tabs=new Button[MainTab.values().length];
     private MainTab selectedTab;
+    private AlertDialog exceptionEditor,exceptionConfirmation;
+    private java.util.function.Supplier<ExceptionInput.EditorState> exceptionSnapshot;
+    private ExceptionInput.EditorState retainedException;
+    @Override public Object onRetainNonConfigurationInstance(){
+        return isChangingConfigurations()&&exceptionEditor!=null&&exceptionEditor.isShowing()&&exceptionSnapshot!=null?new ExceptionInput.EditorTransfer(exceptionSnapshot.get()):null;
+    }
+    @Override protected void onDestroy(){
+        if(exceptionConfirmation!=null)exceptionConfirmation.dismiss();
+        exceptionConfirmation=null;
+        if(exceptionEditor!=null)exceptionEditor.dismiss();
+        exceptionEditor=null;exceptionSnapshot=null;retainedException=null;
+        super.onDestroy();
+    }
+    private void trackExceptionEditor(AlertDialog dialog,java.util.function.Supplier<ExceptionInput.EditorState> snapshot){
+        exceptionEditor=dialog;exceptionSnapshot=snapshot;
+        dialog.setOnDismissListener(d->{if(exceptionEditor==dialog){exceptionEditor=null;exceptionSnapshot=null;}});
+    }
+    private void showExceptionConfirmation(AlertDialog.Builder builder){
+        if(exceptionConfirmation!=null&&exceptionConfirmation.isShowing())return;
+        AlertDialog confirmation=builder.create();exceptionConfirmation=confirmation;
+        confirmation.setOnDismissListener(d->{if(exceptionConfirmation==confirmation)exceptionConfirmation=null;});
+        confirmation.show();
+    }
     private BrandUi.Card hero,protectionCard;private BrandUi.Section settings,vpnDetails;private int heroBackground=-1,heroText=-1;private long lastBlocked=Long.MIN_VALUE;private String lastRefreshStatus,lastFilterStatus,lastApkStatus,lastError;private ImageView logo,mascot,protectionMascot;private Button toggle,install,diagnosticButton,appsButton;private final Handler h=new Handler(Looper.getMainLooper());private boolean resumed, checkingInstall;private long fastUntil,appsRequest,installRequest,diagnosticRequest;private long lastFilterTime=Long.MIN_VALUE;private String filterLabel;
     private final Runnable tick=new Runnable(){public void run(){if(!resumed)return;render();h.postDelayed(this,UiRefresh.interval(DnsVpn.active,DnsVpn.recovering||DnsVpn.tcpHealth.state()==TcpHealth.State.STARTING||SystemClock.elapsedRealtime()<fastUntil));}};
     private void refreshSoon(){fastUntil=SystemClock.elapsedRealtime()+5000;if(resumed){h.removeCallbacks(tick);h.post(tick);}}
@@ -155,6 +178,8 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         }
         addNavigation(root);
         selectTab(MainTab.restore(b==null?null:b.getString("main_tab")));
+        Object retained=getLastNonConfigurationInstance();
+        if(retained instanceof ExceptionInput.EditorTransfer)retainedException=((ExceptionInput.EditorTransfer)retained).take();
         if(!getSharedPreferences("bp",0).getBoolean("initial_refresh",false)&&RefreshJob.manual(this)){getSharedPreferences("bp",0).edit().putBoolean("initial_refresh",true).apply();}
     }
     private void homeAction(MainTab destination,Runnable action){
@@ -294,7 +319,14 @@ public final class MainActivity extends SecurityDiagnosticActivity {
     }
     @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==10&&c==RESULT_OK&&!isFinishing()&&!isDestroyed()&&!DnsVpn.active&&!DnsVpn.recovering)startVpn();}
     @Override protected void onStart(){super.onStart();logo.setImageResource(R.drawable.pepouz_brand_logo);render();}
-    @Override protected void onResume(){super.onResume();resumed=true;refreshSoon();}
+    @Override protected void onResume(){super.onResume();resumed=true;refreshSoon();
+        ExceptionInput.EditorState restore=retainedException;retainedException=null;
+        if(restore!=null&&selectedTab==MainTab.PROTECTION&&!isFinishing()&&!isDestroyed()){
+            String saved=getSharedPreferences("bp",0).getString("exceptions","");
+            if(restore.matches(saved,Rules.currentExceptionEdit()))openExceptions(restore);
+            else Toast.makeText(this,R.string.ui_domain_restore_conflict,Toast.LENGTH_LONG).show();
+        }
+    }
     @Override protected void onPause(){resumed=false;appsRequest++;installRequest++;diagnosticRequest++;h.removeCallbacks(tick);
         for(ScrollView page:pages)UiMotion.reset(page);
         UiMotion.reset(mascot);UiMotion.reset(protectionMascot);super.onPause();}
@@ -379,12 +411,15 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         NetworkDiagnostics.Snapshot snap=hasTunnel?stats.snapshot():null;
         TcpHealth.State tcp=DnsVpn.tcpHealth.state();diagnosticButton.setEnabled(false);
         setIfChanged(diagnosticButton,R.string.ui_diagnostic_loading);
-        new Thread(()->{long measured;try{measured=android.os.Debug.getPss();}catch(RuntimeException e){measured=-1;}
+        try{new Thread(()->{long measured;try{measured=android.os.Debug.getPss();}catch(RuntimeException e){measured=-1;}
             final long pss=measured;runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 diagnosticButton.setEnabled(true);setIfChanged(diagnosticButton,R.string.ui_diagnostic);
                 if(resumed&&request==diagnosticRequest&&selectedTab==MainTab.ACTIVITY)showDiagnostic(snap,pss,tcp,currentTunnel);
-            });},"bp-diagnostic").start();
+            });},"bp-diagnostic").start();}catch(RuntimeException e){
+            diagnosticButton.setEnabled(true);setIfChanged(diagnosticButton,R.string.ui_diagnostic);
+            Toast.makeText(this,R.string.ui_diagnostic_failed,Toast.LENGTH_LONG).show();
+        }
     }
     private void showDiagnostic(NetworkDiagnostics.Snapshot snap,long pss,TcpHealth.State tcp,boolean currentTunnel){
         int scope=snap==null?R.string.ui_no_tunnel:currentTunnel?R.string.ui_current_tunnel:R.string.ui_last_tunnel;
@@ -418,11 +453,14 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         new AlertDialog.Builder(this).setTitle(R.string.brand_diagnostic_title).setView(scroll).setPositiveButton("Fermer",null)
             .setNeutralButton(R.string.ui_diagnostic_copy,(d,w)->{PrivacyUi.copySensitive(this,getString(R.string.brand_diagnostic_clip),report);}).show();
     }
-    private void exceptions(){
+    private void exceptions(){openExceptions(null);}
+    private void openExceptions(ExceptionInput.EditorState restore){
+        if(exceptionEditor!=null||!resumed||isFinishing()||isDestroyed())return;
         String saved=getSharedPreferences("bp",0).getString("exceptions","");
         // Historical oversized values must remain editable without allocating a large list.
-        if(!ExceptionInput.Draft.listEligible(saved)){legacyExceptions();return;}
-        ExceptionInput.Draft draft=new ExceptionInput.Draft(saved);
+        if(restore!=null?restore.legacy:!ExceptionInput.Draft.listEligible(saved)){legacyExceptions(restore);return;}
+        ExceptionInput.Draft draft=new ExceptionInput.Draft(restore==null?saved:restore.raw);
+        Object revision=Rules.currentExceptionEdit();
         LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(dp(16),dp(8),dp(16),dp(8));
         TextView help=BrandUi.text(this,getString(R.string.ui_domain_list_help),16,Gravity.START);body.addView(help);
         TextView label=BrandUi.text(this,getString(R.string.ui_domain_single_label),16,Gravity.START);body.addView(label);
@@ -433,41 +471,63 @@ public final class MainActivity extends SecurityDiagnosticActivity {
             if((long)dest.length()-(dend-dstart)+(end-start)<=254)return null;
             input.setError(getString(R.string.ui_domain_invalid));return dest.subSequence(dstart,dend);
         }});body.addView(input);
-        TextView empty=BrandUi.text(this,getString(R.string.ui_domain_empty),16,Gravity.START);body.addView(empty);
+        TextView searchLabel=BrandUi.text(this,getString(R.string.ui_domain_search_label),16,Gravity.START);
+        EditText search=new EditText(this);search.setId(View.generateViewId());searchLabel.setLabelFor(search.getId());search.setMinHeight(dp(48));search.setSingleLine(true);
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        PrivacyUi.privateInput(search);search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(254)});
+        TextView empty=BrandUi.text(this,getString(R.string.ui_domain_empty),16,Gravity.START);
         ListView list=new ListView(this);list.setNestedScrollingEnabled(true);list.setSaveEnabled(false);list.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);list.setEmptyView(empty);
-        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,draft.entries){
+        java.util.ArrayList<Integer> visibleIndices=new java.util.ArrayList<>();
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,new java.util.ArrayList<String>()){
             @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
                 TextView row=(TextView)super.getView(position,convertView,parent);row.setMinHeight(dp(48));row.setSingleLine(false);row.setTextColor(getColor(R.color.pepouze_onsurface));
                 row.setContentDescription(getString(R.string.ui_domain_remove_named,getItem(position)));return row;
             }
         };
         list.setAdapter(adapter);
+        Runnable refreshList=()->{
+            visibleIndices.clear();visibleIndices.addAll(draft.matchingIndices(search.getText().toString()));
+            adapter.setNotifyOnChange(false);adapter.clear();
+            for(int index:visibleIndices)adapter.add(draft.entries.get(index));
+            empty.setText(draft.entries.isEmpty()?R.string.ui_domain_empty:R.string.ui_domain_search_empty);
+            adapter.notifyDataSetChanged();
+        };
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){refreshList.run();}
+            public void afterTextChanged(android.text.Editable s){}
+        });
+        if(restore!=null){input.setText(restore.input);search.setText(restore.search);}
+        refreshList.run();
         button(body,getString(R.string.ui_domain_add),()->{
             ExceptionInput.Draft.Add result=draft.add(input.getText().toString());
             if(result!=ExceptionInput.Draft.Add.OK){input.setError(getString(result==ExceptionInput.Draft.Add.DUPLICATE?R.string.ui_domain_duplicate:result==ExceptionInput.Draft.Add.TOO_LARGE?R.string.ui_domain_limit:R.string.ui_domain_invalid));input.requestFocus();return;}
-            input.setText("");input.setError(null);adapter.notifyDataSetChanged();
+            input.setText("");input.setError(null);search.setText("");refreshList.run();
         });
+        body.addView(searchLabel);body.addView(search);body.addView(empty);
         body.addView(list,new LinearLayout.LayoutParams(-1,dp(200)));
         list.setOnItemClickListener((parent,row,position,id)->{
-            String domain=draft.entries.get(position);
-            new AlertDialog.Builder(this).setTitle(R.string.ui_domain_remove_title).setMessage(getString(R.string.ui_domain_remove_detail,domain))
-                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.ui_domain_remove,(d,w)->{draft.remove(position);adapter.notifyDataSetChanged();}).show();
+            int draftIndex=visibleIndices.get(position);String domain=draft.entries.get(draftIndex);
+            showExceptionConfirmation(new AlertDialog.Builder(this).setTitle(R.string.ui_domain_remove_title).setMessage(getString(R.string.ui_domain_remove_detail,domain))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.ui_domain_remove,(d,w)->{if(exceptionEditor!=null&&exceptionEditor.isShowing()&&!isFinishing()&&!isDestroyed()&&draftIndex<draft.entries.size()&&domain.equals(draft.entries.get(draftIndex))){draft.remove(draftIndex);refreshList.run();}}));
         });
         ScrollView scroll=new ScrollView(this);scroll.addView(body);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.ui_domains).setView(scroll).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.ui_domain_apply,null).create();
-        dialog.show();dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        dialog.show();trackExceptionEditor(dialog,()->new ExceptionInput.EditorState(saved,revision,draft.raw(),input.getText().toString(),search.getText().toString(),false));guardExceptionDismiss(dialog,()->!draft.raw().equals(saved)||input.getText().length()!=0);dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(input.getText().length()!=0){input.setError(getString(R.string.ui_domain_finish_input));input.requestFocus();return;}
             String raw=draft.raw();ExceptionInput.Result validation=ExceptionInput.validate(raw);
             if(validation!=ExceptionInput.Result.OK){input.setError(getString(validation==ExceptionInput.Result.TOO_LARGE?R.string.ui_domain_limit:R.string.ui_domain_invalid));input.requestFocus();return;}
+            if(!Rules.isCurrentExceptionEdit(revision)){Toast.makeText(this,R.string.ui_domain_restore_conflict,Toast.LENGTH_LONG).show();dialog.dismiss();return;}
             if(!raw.equals(saved)||Rules.exceptionsPending())applyExceptions(dialog,raw);else dialog.dismiss();
         });
     }
-    private void legacyExceptions(){
+    private void legacyExceptions(ExceptionInput.EditorState restore){
         LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);fields.setPadding(dp(24),dp(8),dp(24),dp(8));
         TextView label=new TextView(this);label.setText(R.string.ui_domain_help);label.setTextSize(16);fields.addView(label);
         EditText e=new EditText(this);e.setId(View.generateViewId());label.setLabelFor(e.getId());e.setTextSize(16);e.setMinHeight(dp(48));e.setMinimumHeight(dp(48));
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setMaxLines(6);PrivacyUi.privateInput(e);e.setHint(R.string.ui_domain_hint);e.setText(getSharedPreferences("bp",0).getString("exceptions",""));fields.addView(e);
+        e.setMaxLines(6);PrivacyUi.privateInput(e);e.setHint(R.string.ui_domain_hint);String saved=getSharedPreferences("bp",0).getString("exceptions","");e.setText(restore==null?saved:restore.raw);fields.addView(e);
+        Object revision=Rules.currentExceptionEdit();
         // Reject an oversized edit instead of silently truncating a pasted domain.
         e.setFilters(new android.text.InputFilter[]{(source,start,end,dest,dstart,dend)->{
             if(ExceptionInput.acceptsEdit(dest.length(),dend-dstart,end-start))return null;
@@ -476,17 +536,42 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         ScrollView scroll=new ScrollView(this);scroll.addView(fields);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.ui_domains).setView(scroll).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",null).create();
         dialog.show();
+        trackExceptionEditor(dialog,()->new ExceptionInput.EditorState(saved,revision,e.getText().toString(),"","",true));
+        guardExceptionDismiss(dialog,()->!saved.equals(e.getText().toString()));
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String raw=e.getText().toString();
             ExceptionInput.Result validation=ExceptionInput.validate(raw);
             if(validation!=ExceptionInput.Result.OK){e.setError(getString(validation==ExceptionInput.Result.TOO_LARGE?R.string.ui_domain_limit:R.string.ui_domain_invalid));e.requestFocus();return;}
+            if(!Rules.isCurrentExceptionEdit(revision)){Toast.makeText(this,R.string.ui_domain_restore_conflict,Toast.LENGTH_LONG).show();dialog.dismiss();return;}
             applyExceptions(dialog,raw);
+        });
+    }
+    /** Explicit discard only; never save private draft data in a Bundle. */
+    private void guardExceptionDismiss(AlertDialog dialog,java.util.function.BooleanSupplier dirty){
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setCancelable(false);
+        Runnable close=()->{
+            if(!dialog.isShowing()||isFinishing()||isDestroyed())return;
+            if(!dirty.getAsBoolean()){dialog.dismiss();return;}
+            showExceptionConfirmation(new AlertDialog.Builder(this).setTitle(R.string.ui_domain_discard_title)
+                .setMessage(R.string.ui_domain_discard_detail)
+                .setNegativeButton(R.string.ui_domain_keep_editing,null)
+                .setPositiveButton(R.string.ui_domain_discard,(d,w)->dialog.dismiss()));
+        };
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v->close.run());
+        dialog.setOnKeyListener((d,key,event)->{
+            if(key!=KeyEvent.KEYCODE_BACK)return false;
+            if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())close.run();
+            return true;
         });
     }
     private void applyExceptions(AlertDialog dialog,String raw){
             Context app=getApplicationContext();Object edit=Rules.saveExceptions(app,raw);dialog.dismiss();refreshSoon();
-            new Thread(()->{boolean success;try{Rules.load(app);success=true;}catch(Exception ignored){success=false;}
-                final boolean applied=success;runOnUiThread(()->{if(resumed&&!isFinishing()&&!isDestroyed()&&Rules.isCurrentExceptionEdit(edit))Toast.makeText(this,applied&&!Rules.exceptionsPending()?R.string.ui_exceptions_saved:R.string.ui_exceptions_pending,Toast.LENGTH_LONG).show();});},"bp-exceptions").start();
+            try{new Thread(()->{boolean success;try{Rules.load(app);success=true;}catch(Exception ignored){success=false;}
+                final boolean applied=success;runOnUiThread(()->{if(resumed&&!isFinishing()&&!isDestroyed()&&Rules.isCurrentExceptionEdit(edit))Toast.makeText(this,applied&&!Rules.exceptionsPending()?R.string.ui_exceptions_saved:R.string.ui_exceptions_pending,Toast.LENGTH_LONG).show();});},"bp-exceptions").start();}catch(RuntimeException e){
+                // The saved revision remains pending; never claim it was applied.
+                Toast.makeText(this,R.string.ui_exceptions_pending,Toast.LENGTH_LONG).show();
+            }
     }
     private void appExceptions(){
         if(!appsButton.isEnabled())return;
@@ -494,7 +579,7 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         appsButton.setEnabled(false);appsButton.setText(R.string.ui_apps_loading);
         final long request=++appsRequest;
         Context app=getApplicationContext();
-        new Thread(()->{
+        try{new Thread(()->{
             AppExclusionList result=null;
             try{
                 PackageManager pm=app.getPackageManager();
@@ -517,7 +602,10 @@ public final class MainActivity extends SecurityDiagnosticActivity {
                 if(choices==null){Toast.makeText(this,R.string.ui_apps_failed,Toast.LENGTH_LONG).show();return;}
                 showAppExceptions(choices);
             });
-        },"bp-app-exceptions").start();
+        },"bp-app-exceptions").start();}catch(RuntimeException e){
+            appsButton.setEnabled(true);appsButton.setText(R.string.ui_apps);
+            Toast.makeText(this,R.string.ui_apps_failed,Toast.LENGTH_LONG).show();
+        }
     }
     private void showAppExceptions(AppExclusionList choices){
         String[] labels=choices.labels,pkgs=choices.packages;
@@ -539,7 +627,7 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         checkingInstall=true;updateInstallControls();
         final long request=++installRequest;
         Context app=getApplicationContext();
-        new Thread(()->{
+        try{new Thread(()->{
             boolean verified=false,failed=false;
             // An unexpected platform error must not strand the two install buttons.
             // Fail closed; do not hand an unverified APK to Android.
@@ -567,6 +655,9 @@ public final class MainActivity extends SecurityDiagnosticActivity {
                     startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(ApkProvider.URI,"application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
                 }catch(RuntimeException e){Toast.makeText(this,getString(R.string.ui_update_install_failed),Toast.LENGTH_LONG).show();}
             });
-        },"bp-install-check").start();
+        },"bp-install-check").start();}catch(RuntimeException e){
+            checkingInstall=false;updateInstallControls();
+            Toast.makeText(this,R.string.ui_update_check_failed,Toast.LENGTH_LONG).show();
+        }
     }
 }

@@ -142,7 +142,8 @@ class PrivacyPolicy(unittest.TestCase):
         for forbidden in ('getInstalledApplications', 'getInstalledPackages', 'getSharedPreferences',
                           'Log.', 'openConnection', 'FileOutputStream'):
             self.assertNotIn(forbidden,code)
-        self.assertIn('permissionsRequest++;',main.split('void onPause()',1)[1].split('}',1)[0])
+        self.assertIn('invalidateSecurityDelivery();',main.split('void onPause()',1)[1].split('}',1)[0])
+        self.assertIn('permissionsRequest++;',main.split('void invalidateSecurityDelivery()',1)[1].split('}',1)[0])
 
     def test_permission_report_explicit_aggregate_export(self):
         main=(JAVA/'SecurityDiagnosticActivity.java').read_text()

@@ -194,10 +194,13 @@
     <string name="ui_audit_interrupted">Tests interrompus. Relancez-les.</string>
     <string name="ui_audit_confirm_conditions">Confirmez que les deux tests ont été réalisés dans des conditions similaires : charge, température, état du VPN et filtres. Les différences ne prouvent pas un gain de performance.</string>
     <string name="ui_diagnostic_loading">Préparation du diagnostic…</string>
+    <string name="ui_diagnostic_failed">Impossible de préparer le diagnostic. Réessayez.</string>
     <string name="ui_update_check_failed">Impossible de vérifier la mise à jour. Réessayez.</string>
     <string name="ui_domain_list_help">Ajoutez les sites à autoriser. Touchez un site pour le retirer. Les modifications ne prennent effet qu’après validation.</string>
     <string name="ui_domain_single_label">Nom du site</string>
     <string name="ui_domain_single_hint">exemple.fr</string>
+    <string name="ui_domain_search_label">Rechercher un site</string>
+    <string name="ui_domain_search_empty">Aucun site ne correspond à la recherche.</string>
     <string name="ui_domain_empty">Aucun site autorisé manuellement.</string>
     <string name="ui_domain_add">Ajouter un site</string>
     <string name="ui_domain_duplicate">Ce site est déjà dans la liste.</string>
@@ -207,4 +210,11 @@
     <string name="ui_domain_remove_detail">%1$s pourra de nouveau être bloqué après validation.</string>
     <string name="ui_domain_apply">Appliquer les modifications</string>
     <string name="ui_domain_finish_input">Ajoutez ce site ou videz le champ avant de valider.</string>
+    <string name="ui_security_scan_busy">Une vérification est déjà en cours. Réessayez ensuite.</string>
+    <string name="ui_security_scan_failed">Impossible de vérifier les applications. Réessayez.</string>
+    <string name="ui_domain_discard_title">Abandonner les modifications ?</string>
+    <string name="ui_domain_discard_detail">Vos modifications ne sont pas appliquées. Elles seront perdues si vous quittez cet écran.</string>
+    <string name="ui_domain_keep_editing">Continuer la modification</string>
+    <string name="ui_domain_discard">Abandonner</string>
+    <string name="ui_domain_restore_conflict">La liste a changé. Rouvrez les sites autorisés.</string>
 </resources>

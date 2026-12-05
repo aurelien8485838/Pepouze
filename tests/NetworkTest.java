@@ -6,7 +6,8 @@ public final class NetworkTest {
  static int checks;
  static void ok(boolean b){if(!b)throw new AssertionError("Network test "+(checks+1));checks++;}
  static byte[] query(){return new byte[]{1,2,1,0,0,1,0,0,0,0,0,0,1,'a',3,'c','o','m',0,0,1,0,1};}
- static byte[] answer(byte[] q,long ttl){byte[] r=Arrays.copyOf(q,q.length+16);r[2]=(byte)0x81;r[3]=(byte)0x80;Dns.put(r,6,1);int p=q.length;r[p]=(byte)0xc0;r[p+1]=12;Dns.put(r,p+2,1);Dns.put(r,p+4,1);DnsCache.put32(r,p+6,ttl);Dns.put(r,p+10,4);r[p+12]=1;r[p+13]=2;r[p+14]=3;r[p+15]=4;return r;}
+ // Insert the synthetic answer before any additional records (including OPT).
+ static byte[] answer(byte[] q,long ttl){int p=Dns.question(q).end;byte[] r=Arrays.copyOf(q,q.length+16);System.arraycopy(q,p,r,p+16,q.length-p);r[2]=(byte)0x81;r[3]=(byte)0x80;Dns.put(r,6,1);r[p]=(byte)0xc0;r[p+1]=12;Dns.put(r,p+2,1);Dns.put(r,p+4,1);DnsCache.put32(r,p+6,ttl);Dns.put(r,p+10,4);r[p+12]=1;r[p+13]=2;r[p+14]=3;r[p+15]=4;return r;}
  public static void main(String[] args)throws Exception{
  byte[] q=query(),r=answer(q,10);AtomicLong now=new AtomicLong();DnsCache cache=new DnsCache(2,8192,now::get);cache.put(q,r);ok(cache.size()==1);ok(Arrays.equals(cache.get(q),r));byte[] q2=q.clone();q2[0]=42;now.set(3000);byte[] hit=cache.get(q2);ok(hit[0]==42);ok(DnsCache.u32(hit,q.length+6)==7);ok(DnsCache.u32(r,q.length+6)==10);hit[0]=0;ok(cache.get(q2)[0]==42);now.set(10000);ok(cache.get(q)==null);ok(cache.size()==0);
  cache.put(q,answer(q,0));ok(cache.size()==0);cache.put(q,Dns.error(q,Dns.question(q),3));ok(cache.size()==0);byte[] tc=r.clone();tc[2]|=2;cache.put(q,tc);ok(cache.size()==0);cache.put(q,Arrays.copyOf(r,r.length-1));ok(cache.size()==0);byte[] bad=r.clone();bad[q.length+1]=(byte)255;cache.put(q,bad);ok(cache.size()==0);cache.put(q,Arrays.copyOf(r,r.length+1));ok(cache.size()==0);

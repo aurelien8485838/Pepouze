@@ -38,17 +38,32 @@ public final class Dns {
         Question b=parseName(r);
         return a!=null&&b!=null&&u16(q,0)==u16(r,0)&&(r[2]&0x80)!=0&&(r[2]&0x78)==0&&a.name.equals(b.name)&&u16(q,a.end-4)==u16(r,b.end-4)&&u16(q,a.end-2)==u16(r,b.end-2)&&validRecordEnvelope(r,b.end);
     }
-    /** Validate every RR envelope, not the type-specific RDATA semantics or DNSSEC.
+    /** Validate RR envelopes and OPT option framing, not other RDATA semantics or DNSSEC.
      * Bound name expansion and require complete section lengths, even with TC set. */
     private static boolean validRecordEnvelope(byte[] r,int p){
-        int count=u16(r,6)+u16(r,8)+u16(r,10);
+        int ordinary=u16(r,6)+u16(r,8), count=ordinary+u16(r,10);
         if(count>(r.length-p)/11)return false;
+        boolean optSeen=false;
         for(int i=0;i<count;i++){
+            int owner=p;
             p=skipWireName(r,p);
             if(p<0||p>r.length-10)return false;
-            int len=u16(r,p+8);p+=10;
+            int type=u16(r,p),len=u16(r,p+8);p+=10;
             if(len>r.length-p)return false;
-            p+=len;
+            int end=p+len;
+            // RFC 6891 §6.1: unique OPT, literal root owner, additional section.
+            // Unknown option codes remain opaque, but their lengths must fit.
+            if(type==41){
+                if(optSeen||i<ordinary||r[owner]!=0)return false;
+                optSeen=true;
+                while(p<end){
+                    if(end-p<4)return false;
+                    int optionLength=u16(r,p+2);p+=4;
+                    if(optionLength>end-p)return false;
+                    p+=optionLength;
+                }
+            }
+            p=end;
         }
         return p==r.length;
     }
@@ -72,7 +87,10 @@ public final class Dns {
     }
     /** RFC 6891: without a valid OPT record the UDP payload limit is 512 bytes. */
     public static int udpSize(byte[] q){
-        Question a=question(q);if(a==null||u16(q,6)!=0||u16(q,8)!=0||u16(q,10)!=1)return 512;
+        // Only a single additional OPT record can increase the default limit.
+        // Reject other headers before parsing or allocating the question name.
+        if(q==null||q.length<17||u16(q,6)!=0||u16(q,8)!=0||u16(q,10)!=1)return 512;
+        Question a=question(q);if(a==null)return 512;
         int p=a.end;if(p+11>q.length||q[p]!=0||u16(q,p+1)!=41)return 512;
         int len=u16(q,p+9);if(p+11+len!=q.length)return 512;
         return Math.max(512,u16(q,p+3));

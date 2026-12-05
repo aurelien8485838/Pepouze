@@ -20,6 +20,15 @@ public final class AuditReportIoTest {
         }
         byte[] binary={0,1,-1,80,75};ByteArrayOutputStream target=new ByteArrayOutputStream();CountDownLatch written=new CountDownLatch(1);AtomicBoolean binaryOk=new AtomicBoolean();
         ok(io.exportBytes(binary,()->target,v->{binaryOk.set(v);written.countDown();}));ok(written.await(5,TimeUnit.SECONDS));ok(binaryOk.get());ok(java.util.Arrays.equals(binary,target.toByteArray()));
+        // A caller mutation after submission must not change the authorized export.
+        byte[] mutable={1,2,3};ByteArrayOutputStream snapshot=new ByteArrayOutputStream();
+        CountDownLatch opening=new CountDownLatch(1),proceed=new CountDownLatch(1),finished=new CountDownLatch(1);
+        AtomicBoolean snapshotOk=new AtomicBoolean();
+        try {
+            ok(io.exportBytes(mutable,()->{opening.countDown();try{if(!proceed.await(5,TimeUnit.SECONDS))throw new IOException();}catch(InterruptedException e){throw new InterruptedIOException();}return snapshot;},v->{snapshotOk.set(v);finished.countDown();}));
+            ok(opening.await(5,TimeUnit.SECONDS));mutable[0]=99;
+        }finally{proceed.countDown();}
+        ok(finished.await(5,TimeUnit.SECONDS));ok(snapshotOk.get());ok(java.util.Arrays.equals(snapshot.toByteArray(),new byte[]{1,2,3}));
         try{io.exportBytes(new byte[AuditExport.MAX_BYTES+1],()->target,v->{});throw new AssertionError();}catch(IllegalArgumentException expected){ok(!io.busy());}
         Path dir=Files.createTempDirectory("bp-report-test");try{File base=dir.resolve("report.txt").toFile();ReportIo.requireAbsent(base);ok(true);for(String suffix:new String[]{"", ".bak", ".new"}){Path p=Path.of(base.getPath()+suffix);Files.writeString(p,"test");try{ReportIo.requireAbsent(base);throw new AssertionError();}catch(IOException expected){ok(true);}Files.delete(p);ReportIo.requireAbsent(base);ok(true);}}finally{Files.delete(dir);}
         AppPermissionCheck.Summary permissionSummary=new AppPermissionCheck.Summary();

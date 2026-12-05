@@ -22,15 +22,20 @@ abstract class SecurityDiagnosticActivity extends Activity {
     }
     private boolean securityResumed;
     private long permissionsRequest;
+    private static final AuditCampaign PERMISSIONS_SCAN=new AuditCampaign();
+    private Thread permissionsWorker;
     private static final int SECURITY_EXPORT=12;
     private static final ReportIo SECURITY_REPORT_IO=new ReportIo();
     // Deliberately not saved in Bundle: a recreated activity must request a fresh export.
     private String pendingSecurityReport;
     private void visiblePermissions(){
         if(!securityResumed||isFinishing()||isDestroyed())return;
+        if(!PERMISSIONS_SCAN.acquire()){Toast.makeText(this,R.string.ui_security_scan_busy,Toast.LENGTH_SHORT).show();return;}
         final long request=++permissionsRequest;
         Context app=getApplicationContext();
-        new Thread(()->{
+        try{permissionsWorker=new Thread(()->{
+          try{
+            if(Thread.currentThread().isInterrupted())return;
             java.util.Map<String,String> rows=new java.util.TreeMap<>();
             boolean partial=false;
             AppPermissionCheck.Summary summary=new AppPermissionCheck.Summary();
@@ -38,6 +43,7 @@ abstract class SecurityDiagnosticActivity extends Activity {
                 PackageManager pm=app.getPackageManager();
                 Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
                 for(android.content.pm.ResolveInfo a:pm.queryIntentActivities(launcher,0)){
+                    if(Thread.currentThread().isInterrupted())return;
                     if(a.activityInfo==null||a.activityInfo.packageName==null){partial=true;continue;}
                     String pkg=a.activityInfo.packageName;
                     if(rows.containsKey(pkg))continue;
@@ -52,6 +58,7 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     rows.put(pkg,observation.detail);
                 }
             }catch(RuntimeException e){partial=true;}
+            if(Thread.currentThread().isInterrupted())return;
             String heading=getString(R.string.ui_security_apps_scope);
             final String aggregate=summary.report(partial);
             String count=rows.isEmpty()?getString(partial?R.string.ui_security_apps_unavailable:R.string.ui_security_apps_empty):
@@ -72,7 +79,14 @@ abstract class SecurityDiagnosticActivity extends Activity {
                         new AlertDialog.Builder(this).setTitle("Résumé des autorisations").setMessage(aggregate)
                             .setPositiveButton("Fermer",null).setNeutralButton("Exporter le rapport",(d,w)->exportSecurityReport(aggregate,"Pepouze-permissions.txt")).show()).show();
             });
-        },"bp-visible-permissions").start();
+          }catch(RuntimeException e){runOnUiThread(()->{
+              if(securityResumed&&!isFinishing()&&!isDestroyed()&&request==permissionsRequest)
+                  Toast.makeText(this,R.string.ui_security_scan_failed,Toast.LENGTH_LONG).show();
+          });}finally{PERMISSIONS_SCAN.release();}
+        },"bp-visible-permissions");permissionsWorker.start();}catch(RuntimeException e){
+            permissionsWorker=null;PERMISSIONS_SCAN.release();
+            Toast.makeText(this,R.string.ui_security_scan_failed,Toast.LENGTH_LONG).show();
+        }
     }
     private void exportSecurityReport(String report,String filename){
         if(!securityResumed||isFinishing()||isDestroyed())return;
@@ -153,9 +167,9 @@ abstract class SecurityDiagnosticActivity extends Activity {
         },"bp-cyber-selftest").start();}catch(RuntimeException e){slot.release();Toast.makeText(this,"Impossible de lancer les tests. Réessayez.",Toast.LENGTH_SHORT).show();}
     }
     /** Discard stale diagnostic dialogs when a host leaves its current navigation space. */
-    protected final void invalidateSecurityDelivery(){permissionsRequest++;}
+    protected final void invalidateSecurityDelivery(){permissionsRequest++;if(permissionsWorker!=null){permissionsWorker.interrupt();permissionsWorker=null;}}
     @Override protected void onResume(){super.onResume();securityResumed=true;}
-    @Override protected void onPause(){securityResumed=false;permissionsRequest++;super.onPause();}
+    @Override protected void onPause(){securityResumed=false;invalidateSecurityDelivery();super.onPause();}
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request==SECURITY_EXPORT)receiveSecurityExport(code,data);

@@ -26,6 +26,26 @@ public final class RecoveryTest {
  keys.put(changedId,NetworkTest.answer(changedId,10));ok(keys.size()==1);keys.clear();ok(keys.get(original)==null);
  AtomicInteger n=new AtomicInteger();CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);Resolver racing=new Resolver(x->{if(n.incrementAndGet()<=3)throw new IOException();entered.countDown();try{release.await();}catch(InterruptedException e){throw new InterruptedIOException();}return NetworkTest.answer(x,5);},clock::get);for(int i=0;i<3;i++)fails(racing,q);clock.addAndGet(5000);ExecutorService pool=Executors.newSingleThreadExecutor();try{Future<byte[]> f=pool.submit(()->racing.resolve(q));ok(entered.await(2,TimeUnit.SECONDS));fails(racing,q);ok(n.get()==4);release.countDown();ok(f.get(2,TimeUnit.SECONDS)!=null);ok(racing.isHealthy());}finally{release.countDown();pool.shutdownNow();}
  Resolver servfail=new Resolver(x->Dns.error(x,Dns.question(x),2),clock::get);for(int i=0;i<5;i++)ok((servfail.resolve(q)[3]&15)==2);ok(servfail.isHealthy());
+ // A late failure from a superseded recovery probe must not unlock a newer probe.
+ AtomicLong time=new AtomicLong();AtomicInteger attempts=new AtomicInteger();
+ CountDownLatch normalEntered=new CountDownLatch(1),normalRelease=new CountDownLatch(1),oldEntered=new CountDownLatch(1),oldRelease=new CountDownLatch(1),newEntered=new CountDownLatch(1),newRelease=new CountDownLatch(1);
+ Resolver superseded=new Resolver(x->{int call=attempts.incrementAndGet();try{
+     if(call==1){normalEntered.countDown();if(!normalRelease.await(5,TimeUnit.SECONDS))throw new IOException("timeout normal");return NetworkTest.answer(x,0);}
+     if(call==5){oldEntered.countDown();if(!oldRelease.await(5,TimeUnit.SECONDS))throw new IOException("timeout old");throw new IOException("old probe failed");}
+     if(call==9){newEntered.countDown();if(!newRelease.await(5,TimeUnit.SECONDS))throw new IOException("timeout new");return NetworkTest.answer(x,0);}
+ }catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}throw new IOException("synthetic outage");},time::get);
+ ExecutorService parallel=Executors.newFixedThreadPool(3);
+ try{
+     Future<byte[]> normal=parallel.submit(()->superseded.resolve(q));ok(normalEntered.await(2,TimeUnit.SECONDS));
+     for(int i=0;i<3;i++)fails(superseded,q);time.set(5000);
+     Future<Boolean> old=parallel.submit(()->{try{superseded.resolve(q);return false;}catch(IOException e){return true;}});ok(oldEntered.await(2,TimeUnit.SECONDS));
+     normalRelease.countDown();ok(normal.get(2,TimeUnit.SECONDS)!=null);ok(superseded.isHealthy());
+     for(int i=0;i<3;i++)fails(superseded,q);time.set(10000);
+     Future<byte[]> newer=parallel.submit(()->superseded.resolve(q));ok(newEntered.await(2,TimeUnit.SECONDS));
+     oldRelease.countDown();ok(old.get(2,TimeUnit.SECONDS));time.set(15000);
+     fails(superseded,q);ok(attempts.get()==9); // no extra upstream call while the newer probe is pending
+     newRelease.countDown();ok(newer.get(2,TimeUnit.SECONDS)!=null);ok(superseded.isHealthy());
+ }finally{normalRelease.countDown();oldRelease.countDown();newRelease.countDown();parallel.shutdownNow();}
  System.out.println(checks+" assertions de reprise OK");
  }
 }

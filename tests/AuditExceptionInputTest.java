@@ -38,6 +38,17 @@ public final class AuditExceptionInputTest {
         full.remove(0);ok(full.add("b.fr")==ExceptionInput.Draft.Add.OK);
         ExceptionInput.Draft empty=new ExceptionInput.Draft(" ");
         ok(empty.raw().equals(" "));ok(empty.add("x.fr")==ExceptionInput.Draft.Add.OK);empty.remove(0);ok(empty.raw().isEmpty());
+        ExceptionInput.Draft search=new ExceptionInput.Draft("A.FR, b.fr; invalid; a.fr");
+        ok(search.matchingIndices(" A.fR ").equals(java.util.Arrays.asList(0,3)));
+        ok(search.matchingIndices("").equals(java.util.Arrays.asList(0,1,2,3)));
+        ok(search.matchingIndices("xyz").isEmpty());
+        ok(search.matchingIndices("invalid").equals(java.util.Arrays.asList(2)));
+        ok(search.raw().equals("A.FR, b.fr; invalid; a.fr"));
+        search.remove(search.matchingIndices("b.fr").get(0));
+        ok(search.raw().equals("A.FR\ninvalid\na.fr"));
+        ok(search.matchingIndices("a.fr").equals(java.util.Arrays.asList(0,2)));
+        ok(search.add("new.fr")==ExceptionInput.Draft.Add.OK);
+        ok(search.matchingIndices("new").equals(java.util.Arrays.asList(3)));
         ExceptionInput.Revision revision=new ExceptionInput.Revision();
         ok(!revision.pending());
         Object initial=revision.current();
@@ -49,6 +60,14 @@ public final class AuditExceptionInputTest {
         revision.published(second);ok(!revision.pending());
         Object third=revision.saved();revision.published(initial);ok(revision.pending());
         revision.published(third);ok(!revision.pending());
+        ExceptionInput.EditorState state=new ExceptionInput.EditorState("a.fr",third,"a.fr\nb.fr","c.fr","b",false);
+        ok(state.matches("a.fr",third));ok(!state.matches("b.fr",third));ok(!state.matches("a.fr",initial));
+        ok(new ExceptionInput.Draft(state.raw).entries.equals(java.util.Arrays.asList("a.fr","b.fr")));
+        ok(state.input.equals("c.fr")&&state.search.equals("b")&&!state.legacy);
+        ExceptionInput.EditorState legacy=new ExceptionInput.EditorState(" ".repeat(40000),third,"a.fr","","",true);
+        ok(legacy.legacy&&legacy.raw.equals("a.fr")&&legacy.matches(" ".repeat(40000),third));
+        ExceptionInput.EditorTransfer transfer=new ExceptionInput.EditorTransfer(state);
+        ok(transfer.take()==state);ok(transfer.take()==null);
         System.out.println("Audit exception input: "+n+" assertions OK");
     }
 }

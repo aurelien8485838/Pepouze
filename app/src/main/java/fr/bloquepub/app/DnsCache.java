@@ -42,8 +42,13 @@ public final class DnsCache {
             record(diagnostics,NetworkDiagnostics.CacheResult.BYPASS);return null;
         }
         Key k=new Key(q,false);Entry e=entries.get(k);
-        if(e==null){record(diagnostics,eligibleQuestion(q)==null
-                ?NetworkDiagnostics.CacheResult.BYPASS:NetworkDiagnostics.CacheResult.ABSENT);return null;}
+        if(e==null){
+            // Classification is only used by diagnostic counters. A miss never
+            // returns data; admission still requires eligibleQuestion in put.
+            if(diagnostics!=null)record(diagnostics,eligibleQuestion(q)==null
+                ?NetworkDiagnostics.CacheResult.BYPASS:NetworkDiagnostics.CacheResult.ABSENT);
+            return null;
+        }
         long elapsed=clock.getAsLong()-e.time;long age=elapsed/1000+(elapsed%1000==0?0:1);
         if(elapsed<0||age>=e.ttl){remove(k);record(diagnostics,NetworkDiagnostics.CacheResult.EXPIRED);return null;}
         byte[] r=e.wire.clone();r[0]=q[0];r[1]=q[1];for(int p:e.offsets)put32(r,p,Math.max(0,u32(r,p)-age));

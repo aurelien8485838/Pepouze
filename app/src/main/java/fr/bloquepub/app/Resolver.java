@@ -18,7 +18,7 @@ public final class Resolver {
     private final Supplier<Object> rulesGeneration;
     private Object cachedGeneration;
     private int failures;
-    private boolean probe;
+    private Object probe; // identity of the current recovery attempt, under monitor
     public Resolver(Upstream upstream,LongSupplier clock){this(upstream,clock,()->null);}
     Resolver(Upstream upstream,LongSupplier clock,Supplier<Object> rulesGeneration){this.upstream=upstream;this.clock=clock;this.rulesGeneration=java.util.Objects.requireNonNull(rulesGeneration);cache=new DnsCache(256,512*1024,clock);}
     // Under resolver monitor. A policy change invalidates answers, not network health.
@@ -26,7 +26,7 @@ public final class Resolver {
     private void requireCurrentRules(Object expected)throws RulesChangedException {
         if(expected!=syncRules())throw new RulesChangedException();
     }
-    private void reset(){failures=0;firstFailure=-1;retryAt=0;probe=false;}
+    private void reset(){failures=0;firstFailure=-1;retryAt=0;probe=null;}
     public synchronized void networkChanged(){epoch++;cache.clear();cache.reportOccupancy(diagnostics);reset();}
     public synchronized boolean isHealthy(){return failures==0;}
     public synchronized boolean prolongedOutage(){return failures>=3&&firstFailure>=0&&clock.getAsLong()-firstFailure>=30000;}
@@ -35,16 +35,17 @@ public final class Resolver {
     byte[] resolve(byte[] q,Object expectedGeneration)throws IOException{return resolve(q,expectedGeneration,true);}
     private byte[] resolve(byte[] q,Object expectedGeneration,boolean bound)throws IOException{
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-        long current; Object policy; boolean probing;
+        long current; Object policy, attempt;
         synchronized(this){current=epoch;policy=syncRules();if(bound&&policy!=expectedGeneration)throw new RulesChangedException();byte[] hit=cache.get(q,diagnostics);requireCurrentRules(policy);if(hit!=null)return hit;
-            probing=failures>=3;
-            if(probing&&(probe||clock.getAsLong()<retryAt))throw new IOException("Résolveurs temporairement indisponibles");
-            if(probing)probe=true;
+            boolean probing=failures>=3;
+            if(probing&&(probe!=null||clock.getAsLong()<retryAt))throw new IOException("Résolveurs temporairement indisponibles");
+            attempt=probing?new Object():null;
+            if(attempt!=null)probe=attempt;
         }
         byte[] r;long started=clock.getAsLong();boolean valid=false;NetworkDiagnostics observed=diagnostics;
         try{r=upstream.resolve(q);if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(!Dns.validResponse(q,r))throw new IOException("Réponse DNS invalide");valid=true;}
-        catch(IOException | RuntimeException e){synchronized(this){if(current==epoch){if(probing)probe=false;if(!Thread.currentThread().isInterrupted()){long now=clock.getAsLong();if(failures==0)firstFailure=now;failures=Math.min(100,failures+1);if(failures>=3)retryAt=now+5000;}}}throw new IOException("Échec de résolution",e);}
+        catch(IOException | RuntimeException e){synchronized(this){if(current==epoch){if(attempt!=null&&probe==attempt)probe=null;if(!Thread.currentThread().isInterrupted()){long now=clock.getAsLong();if(failures==0)firstFailure=now;failures=Math.min(100,failures+1);if(failures>=3)retryAt=now+5000;}}}throw new IOException("Échec de résolution",e);}
         finally{if(observed!=null)observed.upstream(valid,Math.max(0,clock.getAsLong()-started));}
-        synchronized(this){if(current!=epoch)throw new IOException("Réseau modifié");if(Thread.currentThread().isInterrupted()){if(probing)probe=false;throw new InterruptedIOException();}reset();requireCurrentRules(policy);cache.put(q,r);cache.reportOccupancy(diagnostics);requireCurrentRules(policy);}return r;
+        synchronized(this){if(current!=epoch)throw new IOException("Réseau modifié");if(Thread.currentThread().isInterrupted()){if(attempt!=null&&probe==attempt)probe=null;throw new InterruptedIOException();}reset();requireCurrentRules(policy);cache.put(q,r);cache.reportOccupancy(diagnostics);requireCurrentRules(policy);}return r;
     }
 }

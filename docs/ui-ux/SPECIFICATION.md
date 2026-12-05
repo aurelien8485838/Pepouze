@@ -132,3 +132,6 @@ Les volets VPN et À savoir conservent leur ouverture dans le Bundle, sans préf
 
 ### 19o2 — Sites à autoriser
 Liste native avec ajout individuel, suppression confirmée, état vide, validation explicite et brouillon local non persisté. Validation et limites historiques conservées, doublons nouveaux refusés, ancien éditeur réservé aux listes hors limites. Aucun changement de la logique de filtrage. Hauteur de liste 200 dp et lignes 48 dp minimum ; contrôle sur appareil indispensable pour clavier, grandes polices, défilement, TalkBack et rotation. [Audit](../codex/UI-UX-AUDIT-19O2.md).
+
+### 20e1 — Recherche des sites autorisés
+Recherche locale par sous-chaîne sans distinction de casse ; affichage filtré uniquement, retrait confirmé selon indice réel du brouillon, message spécifique sans résultat. Effacement de la recherche après ajout ; aucune nouvelle persistance. Les limites et le chemin d'application historique restent inchangés. Recette Android ouverte.

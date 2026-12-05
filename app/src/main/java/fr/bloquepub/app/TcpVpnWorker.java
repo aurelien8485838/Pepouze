@@ -85,8 +85,7 @@ public final class TcpVpnWorker implements AutoCloseable {
                 if(p!=null){work=true;if(!tcp.offer(p))stats.dropped(channel);for(int i=1;i<PACKETS;i++){p=packets.poll();if(p==null)break;if(!tcp.offer(p))stats.dropped(channel);}}
                 for(int i=0;i<REPLIES;i++){Reply r=replies.poll();if(r==null)break;work=true;if(!tcp.reply(r.connection,r.request,r.data))stats.dropped(channel);}
                 if(!alive())break;
-                busy=tcp.poll(Math.max(0,clock.getAsLong()-origin));stats.sessions(family,tcp.activeSessions());
-                stats.tcpPoll(family);
+                busy=tcp.poll(Math.max(0,clock.getAsLong()-origin));stats.tcpCycle(family,tcp.activeSessions());
                 // Bound the drain as well, even if a native defect reports infinite data.
                 for(int i=0;i<PACKETS&&alive();i++){byte[] b=tcp.take();if(b.length==0)break;send.packet(b);busy=true;}
                 // Keep the fast follow-up after input, even if all slots are listening.
