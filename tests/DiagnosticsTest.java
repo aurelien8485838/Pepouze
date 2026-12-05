@@ -5,6 +5,15 @@ public final class DiagnosticsTest {
  static void ok(boolean v){checks++;if(!v)throw new AssertionError("diagnostic check "+checks);}
  public static void main(String[] args)throws Exception{
   NetworkDiagnostics d=new NetworkDiagnostics();
+  ok(!d.hasTunnel());ok(d.blockedForUi()==-1);ok(d.blocked()==0);
+  NetworkDiagnostics tunnel=NetworkDiagnostics.forTunnel();
+  ok(tunnel.hasTunnel());ok(tunnel.blockedForUi()==0);
+  tunnel.complete(NetworkDiagnostics.UDP4,true,false,5);
+  tunnel.complete(NetworkDiagnostics.TCP6,false,true,8);
+  ok(tunnel.blockedForUi()==1);ok(tunnel.snapshot().completed()==2);ok(tunnel.snapshot().failed()==1);
+  NetworkDiagnostics replacement=NetworkDiagnostics.forTunnel();
+  ok(replacement.blockedForUi()==0);ok(tunnel.blockedForUi()==1);
+  ok(new NetworkDiagnostics().blockedForUi()==-1);
   ok(NetworkDiagnostics.channel(false,4)==0);ok(NetworkDiagnostics.channel(false,6)==1);ok(NetworkDiagnostics.channel(true,4)==2);ok(NetworkDiagnostics.channel(true,6)==3);
   try{NetworkDiagnostics.channel(true,5);throw new AssertionError();}catch(IllegalArgumentException expected){ok(true);}
   for(int i=0;i<4;i++){d.complete(i,true,false,10);d.complete(i,false,true,30);d.rejected(i);d.dropped(i);}

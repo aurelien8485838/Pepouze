@@ -33,8 +33,8 @@ public final class AppPermissionCheckTest {
         check(!summary.describe(false).contains("Collecte partielle"));
         check(new AppPermissionCheck.Summary().describe(false).contains("Applications observées : 0"));
         String exported=summary.report(true);
-        check(exported.startsWith("Pépouze — bilan agrégé des permissions (format 1)\n"));
-        check(exported.equals("Pépouze — bilan agrégé des permissions (format 1)\n"+report+"\n"));
+        check(exported.startsWith("Pépouz' — bilan agrégé des permissions (format 1)\n"));
+        check(exported.equals("Pépouz' — bilan agrégé des permissions (format 1)\n"+report+"\n"));
         check(!exported.contains("android.permission")&&!exported.contains("SECRET"));
         check(new AppPermissionCheck.Summary().report(true).contains("Collecte partielle"));
         System.out.println("AppPermissionCheckTest OK: "+n+" assertions");

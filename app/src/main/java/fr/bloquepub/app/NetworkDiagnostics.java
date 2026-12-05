@@ -4,6 +4,15 @@ package fr.bloquepub.app;
 public final class NetworkDiagnostics {
     public static final int UDP4=0, UDP6=1, TCP4=2, TCP6=3;
     static final int[] BOUNDS={0,1,2,5,10,20,50,100,200,500,1000,2000,5000,10000,30000,300000};
+    // A process starts with an empty diagnostic object, not an observed tunnel.
+    // Synthetic test instances keep the same raw counter behaviour.
+    private final boolean tunnel;
+    public NetworkDiagnostics(){this(false);}
+    private NetworkDiagnostics(boolean tunnel){this.tunnel=tunnel;}
+    static NetworkDiagnostics forTunnel(){return new NetworkDiagnostics(true);}
+    boolean hasTunnel(){return tunnel;}
+    /** -1 means no tunnel has been established in this process. */
+    long blockedForUi(){return tunnel?blocked():-1;}
     private final long[][] rows=new long[4][7];
     private final int[] sessions=new int[2];
     private final long[] tcpPolls=new long[2];
@@ -79,6 +88,8 @@ public final class NetworkDiagnostics {
         b.append("\nRésolveur distant P50/P95/P99 bornes supérieures ms: ").append(upstreamPercentile(50)).append('/').append(upstreamPercentile(95)).append('/').append(upstreamPercentile(99));
         for(PacketReason r:PacketReason.values())b.append("\nPaquets ").append(r.name()).append(": ").append(packetReasons[r.ordinal()]);for(int i=0;i<4;i++)b.append("\n").append(new String[]{"UDP4","UDP6","TCP4","TCP6"}[i]).append(" P50/P95/P99 bornes supérieures ms (-1=N/A): ").append(percentile(i,50)).append('/').append(percentile(i,95)).append('/').append(percentile(i,99));return b.toString();}
         public long blocked(){long n=0;for(long[] r:rows)n=plus(n,r[1]);return n;}
+        public long completed(){long n=0;for(long[] r:rows)n=plus(n,r[0]);return n;}
+        public long failed(){long n=0;for(long[] r:rows)n=plus(n,r[2]);return n;}
         public long mean(int c){return rows[c][0]==0?0:rows[c][3]/rows[c][0];}
     }
 }

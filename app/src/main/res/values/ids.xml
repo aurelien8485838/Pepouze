@@ -1,3 +1,6 @@
 <resources>
     <item type="id" name="ui_scroll" />
+    <item type="id" name="ui_scroll_protection" />
+    <item type="id" name="ui_scroll_activity" />
+    <item type="id" name="ui_scroll_settings" />
 </resources>

@@ -25,7 +25,7 @@ public final class DeviceSecurityCheckTest {
         check(DeviceSecurityCheck.administrators(null).state==DeviceSecurityCheck.State.UNKNOWN);
         check(DeviceSecurityCheck.administrators(true).detail.contains("légitime"));
         String report=DeviceSecurityCheck.report(false,"private.example",today,5,true);
-        check(report.startsWith("Pépouze — bilan de sécurité Android (format 1)\n"));
+        check(report.startsWith("Pépouz' — bilan de sécurité Android (format 1)\n"));
         check(report.contains("Verrouillage — À vérifier"));
         check(report.contains("Correctifs — Indéterminé"));
         check(report.contains("Chiffrement — Observé"));

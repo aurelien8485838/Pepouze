@@ -17,6 +17,14 @@ import android.widget.TextView;
 
 /** Shared native UI styling. No retained Activity, bitmap, dependency or polling. */
 final class BrandUi {
+    // Approved UI/UX workshop 2: minimum, not a fixed height.
+    static final int BUTTON_MIN_HEIGHT_DP = 52;
+    static final int BUTTON_RADIUS_DP = 16;
+    static final int CARD_RADIUS_DP = 16;
+    static final int CARD_PADDING_DP = 16;
+    static final int CARD_GAP_DP = 8;
+    private static final int TEXT_PADDING_DP = 4;
+    enum ButtonStyle { PRIMARY, SECONDARY, DESTRUCTIVE }
     private BrandUi() {}
     static int dp(Context c, int value) { return Math.round(value * c.getResources().getDisplayMetrics().density); }
     static LinearLayout content(ScrollView scroll) {
@@ -50,14 +58,50 @@ final class BrandUi {
         GradientDrawable d = new GradientDrawable();
         d.setColor(c.getColor(color)); d.setCornerRadius(dp(c, radius)); return d;
     }
+    /** Text uses sp; callers retain the original hierarchy and alignment. */
+    static TextView text(Context c, CharSequence label, int sizeSp, int gravity) {
+        TextView t = new TextView(c);
+        t.setText(label); t.setTextSize(sizeSp); t.setTextColor(c.getColor(R.color.pepouze_onsurface));
+        t.setGravity(gravity); t.setPadding(0, dp(c, TEXT_PADDING_DP), 0, dp(c, TEXT_PADDING_DP));
+        return t;
+    }
+    /** A non-interactive surface owns its drawable; changing its fill preserves its outline and padding. */
+    static final class Card extends LinearLayout {
+        private final GradientDrawable surface;
+        Card(Context c, int color) {
+            super(c);
+            setOrientation(LinearLayout.VERTICAL);
+            surface = shape(c, color, CARD_RADIUS_DP);
+            // Decorative outline only; interactive focus and button outlines use full contrast.
+            int outline = (c.getColor(R.color.pepouze_outline) & 0x00ffffff) | 0x66000000;
+            surface.setStroke(dp(c, 1), outline);
+            setBackground(surface);
+            int pad = dp(c, CARD_PADDING_DP);
+            setPadding(pad, pad, pad, pad);
+        }
+        void setSurfaceColor(int color) { surface.setColor(getContext().getColor(color)); }
+    }
+    static Card card(LinearLayout parent, int color) {
+        Context c = parent.getContext();
+        Card card = new Card(c, color);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(c, CARD_GAP_DP);
+        parent.addView(card, lp);
+        return card;
+    }
     static Button button(LinearLayout parent, String label, Runnable action, int icon, boolean primary) {
+        return button(parent, label, action, icon, primary ? ButtonStyle.PRIMARY : ButtonStyle.SECONDARY);
+    }
+    static Button button(LinearLayout parent, String label, Runnable action, int icon, ButtonStyle style) {
         Context c = parent.getContext(); Button b = new Button(c);
-        int fg = primary ? R.color.pepouze_onprimary : R.color.pepouze_onsurface;
+        boolean primary = style == ButtonStyle.PRIMARY;
+        boolean destructive = style == ButtonStyle.DESTRUCTIVE;
+        int fg = destructive ? R.color.pepouze_error : primary ? R.color.pepouze_onprimary : R.color.pepouze_onsurface;
         int bg = primary ? R.color.pepouze_primary : R.color.pepouze_surface;
-        int radius = primary ? 24 : 16;
+        int radius = BUTTON_RADIUS_DP;
         b.setText(label); b.setTextSize(16); b.setAllCaps(false);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); b.setLetterSpacing(0f);
-        b.setSingleLine(false); b.setMaxLines(Integer.MAX_VALUE); b.setMinHeight(dp(c, 48)); b.setMinimumHeight(dp(c, 48));
+        b.setSingleLine(false); b.setMaxLines(Integer.MAX_VALUE); b.setMinHeight(dp(c, BUTTON_MIN_HEIGHT_DP)); b.setMinimumHeight(dp(c, BUTTON_MIN_HEIGHT_DP));
         b.setGravity(Gravity.CENTER_VERTICAL | (primary ? Gravity.CENTER_HORIZONTAL : Gravity.START));
         b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},
                 new int[]{c.getColor(R.color.pepouze_onsurfacevariant), c.getColor(fg)}));
@@ -70,13 +114,66 @@ final class BrandUi {
         focused.setStroke(dp(c, 3), c.getColor(fg));
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         GradientDrawable normal = shape(c, bg, radius);
-        if (!primary) normal.setStroke(dp(c, 1), c.getColor(R.color.pepouze_outline));
+        if (!primary) normal.setStroke(dp(c, 1), c.getColor(destructive ? R.color.pepouze_error : R.color.pepouze_outline));
         states.addState(new int[]{}, normal);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf((c.getColor(fg) & 0x00ffffff) | 0x20000000), states, null));
         b.setPadding(dp(c, 16), dp(c, 12), dp(c, 16), dp(c, 12));
         if (icon != 0) { b.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0); b.setCompoundDrawablePadding(dp(c, 12)); b.setCompoundDrawableTintList(b.getTextColors()); }
         b.setOnClickListener(v -> action.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(c, 8); parent.addView(b, lp);
+        return b;
+    }
+    /** Four labeled shortcuts, no separate click layer or fixed text height. */
+    static void shortcuts(LinearLayout parent,int[] labels,int[] icons,Runnable[] actions){
+        Context c=parent.getContext();
+        if(labels.length!=4||icons.length!=4||actions.length!=4)throw new IllegalArgumentException("four shortcuts");
+        android.content.res.Configuration config=c.getResources().getConfiguration();
+        // Prefer one column when available width or enlarged text makes two columns cramped.
+        int columns=config.screenWidthDp>=360&&config.fontScale<1.3f?2:1;
+        for(int i=0;i<labels.length;i+=columns){
+            LinearLayout row=new LinearLayout(c);row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);
+            if(i+columns==labels.length)rowParams.bottomMargin=dp(c,CARD_GAP_DP);
+            parent.addView(row,rowParams);
+            for(int j=0;j<columns;j++){
+                int index=i+j;
+                Button b=button(row,c.getString(labels[index]),actions[index],0,false);
+                b.setMinimumWidth(0);b.setMinWidth(0);b.setGravity(Gravity.CENTER);
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(0,icons[index],0,0);
+                b.setCompoundDrawableTintList(b.getTextColors());b.setCompoundDrawablePadding(dp(c,4));
+                b.setPadding(dp(c,8),dp(c,12),dp(c,8),dp(c,12));
+                b.setMinHeight(dp(c,80));b.setMinimumHeight(dp(c,80));
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1f);
+                lp.topMargin=dp(c,CARD_GAP_DP);if(j>0)lp.setMarginStart(dp(c,CARD_GAP_DP));
+                b.setLayoutParams(lp);
+            }
+        }
+    }
+    /** One native, labeled, keyboard-focusable control per main destination. */
+    static Button navigationButton(LinearLayout parent,int label,int icon,Runnable action){
+        Context c=parent.getContext();Button b=new Button(c);
+        int ink=c.getColor(R.color.pepouze_onsurface),selectedInk=c.getColor(R.color.pepouze_onprimarycontainer);
+        b.setText(label);b.setTextSize(12);b.setAllCaps(false);b.setLetterSpacing(0f);
+        b.setSingleLine(false);b.setMaxLines(Integer.MAX_VALUE);b.setGravity(Gravity.CENTER);
+        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        b.setMinimumWidth(0);b.setMinWidth(0);b.setMinimumHeight(dp(c,48));b.setMinHeight(dp(c,48));
+        b.setBackgroundTintList(null);b.setStateListAnimator(null);
+        StateListDrawable states=new StateListDrawable();
+        for(boolean selected:new boolean[]{true,false}){
+            int bg=selected?R.color.pepouze_primarycontainer:R.color.pepouze_surface;
+            GradientDrawable focused=shape(c,bg,BUTTON_RADIUS_DP);focused.setStroke(dp(c,2),selected?selectedInk:ink);
+            int selection=selected?android.R.attr.state_selected:-android.R.attr.state_selected;
+            states.addState(new int[]{android.R.attr.state_focused,selection},focused);
+            GradientDrawable normal=shape(c,bg,BUTTON_RADIUS_DP);
+            if(selected)normal.setStroke(dp(c,1),selectedInk);
+            states.addState(new int[]{selection},normal);
+        }
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf((ink&0xffffff)|0x20000000),states,null));
+        b.setTextColor(new ColorStateList(new int[][]{new int[]{android.R.attr.state_selected},new int[]{}},new int[]{selectedInk,ink}));
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(0,icon,0,0);b.setCompoundDrawableTintList(b.getTextColors());
+        b.setCompoundDrawablePadding(dp(c,2));b.setPadding(dp(c,2),dp(c,5),dp(c,2),dp(c,5));
+        b.setOnClickListener(v->action.run());
+        parent.addView(b,new LinearLayout.LayoutParams(0,-2,1f));
         return b;
     }
     /** A native button exposes an optional group without adding a screen or a gesture-only control. */
@@ -90,9 +187,10 @@ final class BrandUi {
             this.title = title;
             control = button(parent, c.getString(R.string.ui_expand, c.getString(title)),
                     () -> setExpanded(!expanded), icon, false);
-            body = new LinearLayout(c);
-            body.setOrientation(LinearLayout.VERTICAL);
-            parent.addView(body, new LinearLayout.LayoutParams(-1, -2));
+            body = card(parent, R.color.pepouze_surface);
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) body.getLayoutParams();
+            lp.topMargin = dp(c, TEXT_PADDING_DP);
+            body.setLayoutParams(lp);
             setExpanded(false);
         }
         boolean isExpanded() { return expanded; }

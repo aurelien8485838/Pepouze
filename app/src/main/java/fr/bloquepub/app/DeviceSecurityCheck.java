@@ -52,7 +52,7 @@ final class DeviceSecurityCheck {
         return label + " — " + state + " : " + finding.detail;
     }
     static String report(Boolean secure, String date, LocalDate today, Integer encryptionStatus, Boolean administratorsPresent) {
-        return "Pépouze — bilan de sécurité Android (format 1)\n"
+        return "Pépouz' — bilan de sécurité Android (format 1)\n"
                 + "Observations locales — pas une analyse antivirus.\n\n"
                 + line("Verrouillage", lock(secure)) + "\n\n"
                 + line("Correctifs", patch(date, today)) + "\n\n"

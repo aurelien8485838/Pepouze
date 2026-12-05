@@ -10,6 +10,16 @@ import android.widget.Toast;
 
 /** Shared, user-triggered diagnostics; not an independently launchable component. */
 abstract class SecurityDiagnosticActivity extends Activity {
+    @Override protected void attachBaseContext(Context base){
+        super.attachBaseContext(base);
+        AppearanceMode mode=AppearancePreferences.read(base);
+        if(mode!=AppearanceMode.SYSTEM){
+            // Override night mode only, before Activity resources/theme are accessed.
+            android.content.res.Configuration override=new android.content.res.Configuration();
+            override.uiMode=mode.uiMode(base.getResources().getConfiguration().uiMode);
+            applyOverrideConfiguration(override);
+        }
+    }
     private boolean securityResumed;
     private long permissionsRequest;
     private static final int SECURITY_EXPORT=12;
@@ -42,55 +52,57 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     rows.put(pkg,observation.detail);
                 }
             }catch(RuntimeException e){partial=true;}
-            String heading="Applications visibles via le lanceur uniquement (inventaire non exhaustif). Les autorisations ne prouvent ni utilisation ni infection. ";
+            String heading=getString(R.string.ui_security_apps_scope);
             final String aggregate=summary.report(partial);
-            final String message=heading+(partial?"Résultat partiel. ":"")+rows.size()+" applications observées. Sélectionnez une application pour consulter ses paramètres.";
+            String count=rows.isEmpty()?getString(partial?R.string.ui_security_apps_unavailable:R.string.ui_security_apps_empty):
+                    getResources().getQuantityString(R.plurals.ui_security_apps_count,rows.size(),rows.size())+" "+getString(R.string.ui_security_apps_select);
+            final String message=heading+"\n\n"+(partial?getString(R.string.ui_security_apps_partial)+" ":"")+count;
             String[] packages=rows.keySet().toArray(new String[0]);
             String[] entries=new String[packages.length+1];
             entries[0]=message;
             for(int i=0;i<packages.length;i++)entries[i+1]=packages[i]+"\n"+rows.get(packages[i]);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||!securityResumed||request!=permissionsRequest)return;
-                new AlertDialog.Builder(this).setTitle("Permissions visibles — inventaire partiel")
+                new AlertDialog.Builder(this).setTitle(getString(R.string.ui_security_apps_title))
                     .setItems(entries,(dialog,which)->{
                         if(which==0)return;
                         try{startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.fromParts("package",packages[which-1],null)));}
-                        catch(RuntimeException e){Toast.makeText(this,"Paramètres indisponibles.",Toast.LENGTH_SHORT).show();}
-                    }).setPositiveButton("Fermer",null).setNeutralButton("Bilan agrégé",(dialog,which)->
-                        new AlertDialog.Builder(this).setTitle("Bilan agrégé des permissions").setMessage(aggregate)
-                            .setPositiveButton("Fermer",null).setNeutralButton("Exporter TXT",(d,w)->exportSecurityReport(aggregate,"Pepouze-permissions.txt")).show()).show();
+                        catch(RuntimeException e){Toast.makeText(this,getString(R.string.ui_security_settings_unavailable),Toast.LENGTH_SHORT).show();}
+                    }).setPositiveButton("Fermer",null).setNeutralButton("Voir le résumé",(dialog,which)->
+                        new AlertDialog.Builder(this).setTitle("Résumé des autorisations").setMessage(aggregate)
+                            .setPositiveButton("Fermer",null).setNeutralButton("Exporter le rapport",(d,w)->exportSecurityReport(aggregate,"Pepouze-permissions.txt")).show()).show();
             });
         },"bp-visible-permissions").start();
     }
     private void exportSecurityReport(String report,String filename){
         if(!securityResumed||isFinishing()||isDestroyed())return;
         if(pendingSecurityReport!=null||SECURITY_REPORT_IO.busy()){
-            Toast.makeText(this,"Export déjà en cours.",Toast.LENGTH_SHORT).show();return;
+            Toast.makeText(this,getString(R.string.ui_security_export_busy),Toast.LENGTH_SHORT).show();return;
         }
         new AlertDialog.Builder(this).setTitle("Exporter le bilan de sécurité")
-            .setMessage("Le fichier contient uniquement le bilan affiché, sans identifiant d’application ni d’administrateur. Le fournisseur de fichiers choisi peut le conserver ou le synchroniser.")
+            .setMessage("Le rapport ne contient aucun identifiant d’application ni d’administrateur. Le service de fichiers choisi peut conserver ou synchroniser ce rapport.")
             .setNegativeButton("Annuler",null).setPositiveButton("Choisir la destination",(dialog,which)->{
                 if(!securityResumed||isFinishing()||isDestroyed()||pendingSecurityReport!=null||SECURITY_REPORT_IO.busy())return;
                 pendingSecurityReport=report;
                 try{startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("text/plain").putExtra(Intent.EXTRA_TITLE,filename),SECURITY_EXPORT);}
-                catch(RuntimeException e){pendingSecurityReport=null;Toast.makeText(this,"Sélecteur de fichiers indisponible.",Toast.LENGTH_LONG).show();}
+                catch(RuntimeException e){pendingSecurityReport=null;Toast.makeText(this,getString(R.string.ui_security_file_unavailable),Toast.LENGTH_LONG).show();}
             }).show();
     }
     private void receiveSecurityExport(int code,Intent data){
         String report=pendingSecurityReport;pendingSecurityReport=null;
         if(code!=RESULT_OK)return;
-        if(report==null){Toast.makeText(this,"Bilan perdu. Relancez l’analyse et l’export.",Toast.LENGTH_LONG).show();return;}
+        if(report==null){Toast.makeText(this,getString(R.string.ui_security_report_lost),Toast.LENGTH_LONG).show();return;}
         Uri destination=data==null?null:data.getData();
         if(destination==null||!"content".equals(destination.getScheme())||destination.getAuthority()==null||destination.getAuthority().isEmpty()){
-            Toast.makeText(this,"Destination indisponible ou non autorisée.",Toast.LENGTH_LONG).show();return;
+            Toast.makeText(this,getString(R.string.ui_security_destination_unavailable),Toast.LENGTH_LONG).show();return;
         }
         Context app=getApplicationContext();Handler main=new Handler(Looper.getMainLooper());
         try{
             if(!SECURITY_REPORT_IO.export(report,()->app.getContentResolver().openOutputStream(destination,"wt"),
-                    ok->main.post(()->Toast.makeText(app,ok?"Bilan enregistré":"Échec de l’enregistrement : fichier éventuellement incomplet",Toast.LENGTH_LONG).show())))
-                Toast.makeText(this,"Export déjà en cours.",Toast.LENGTH_SHORT).show();
-        }catch(RuntimeException e){Toast.makeText(this,"Échec de l’enregistrement.",Toast.LENGTH_LONG).show();}
+                    ok->main.post(()->Toast.makeText(app,ok?app.getString(R.string.ui_security_report_saved):app.getString(R.string.ui_security_report_failed),Toast.LENGTH_LONG).show())))
+                Toast.makeText(this,getString(R.string.ui_security_export_busy),Toast.LENGTH_SHORT).show();
+        }catch(RuntimeException e){Toast.makeText(this,getString(R.string.ui_security_save_failed),Toast.LENGTH_LONG).show();}
     }
     protected final void deviceSecurity(){
         if(!securityResumed||isFinishing()||isDestroyed())return;
@@ -116,9 +128,9 @@ abstract class SecurityDiagnosticActivity extends Activity {
                 .setNegativeButton("Applications visibles",(dialog,which)->visiblePermissions())
                 .setNeutralButton("Actions",(dialog,which)->new AlertDialog.Builder(this)
                     .setTitle("Actions du bilan de sécurité")
-                    .setItems(new String[]{"Exporter TXT","Paramètres Android"},(d,w)->{
+                    .setItems(new String[]{"Exporter le rapport","Paramètres Android"},(d,w)->{
                         if(w==0){new AlertDialog.Builder(this).setTitle("Aperçu du rapport").setMessage(report)
-                            .setNegativeButton("Annuler",null).setPositiveButton("Exporter TXT",(preview,choice)->exportSecurityReport(report,"Pepouze-securite-android.txt")).show();return;}
+                            .setNegativeButton("Annuler",null).setPositiveButton("Exporter le rapport",(preview,choice)->exportSecurityReport(report,"Pepouze-securite-android.txt")).show();return;}
                         try{startActivity(new Intent(Settings.ACTION_SETTINGS));}
                         catch(RuntimeException e){Toast.makeText(this,"Ouvrez les paramètres Android manuellement.",Toast.LENGTH_LONG).show();}
                     }).setNegativeButton("Annuler",null).show()).show();
@@ -128,15 +140,20 @@ abstract class SecurityDiagnosticActivity extends Activity {
         final long request=++permissionsRequest;
         try{new Thread(()->{
             String result;
-            try{result=CyberSelfTest.report(CyberSelfTest.run());}
+            try{result=CyberSelfTest.report(CyberSelfTest.run(getCacheDir().toPath()));}
+            catch(RuntimeException e){result=null;}
             finally{slot.release();}
+            final String delivered=result;
             runOnUiThread(()->{
                 if(!securityResumed||isFinishing()||isDestroyed()||request!=permissionsRequest||!idle.getAsBoolean())return;
-                new AlertDialog.Builder(this).setTitle("Autotests cyberprotection DNS").setMessage(result)
-                    .setPositiveButton("Fermer",null).setNeutralButton("Exporter TXT",(d,w)->exportSecurityReport(result,"Pepouze-autotests-cyber.txt")).show();
+                if(delivered==null){Toast.makeText(this,R.string.ui_security_test_failed,Toast.LENGTH_LONG).show();return;}
+                new AlertDialog.Builder(this).setTitle(getString(R.string.ui_cyber_tests)).setMessage(delivered)
+                    .setPositiveButton("Fermer",null).setNeutralButton("Exporter le rapport",(d,w)->exportSecurityReport(delivered,"Pepouze-autotests-cyber.txt")).show();
             });
-        },"bp-cyber-selftest").start();}catch(RuntimeException e){slot.release();Toast.makeText(this,"Démarrage des autotests impossible.",Toast.LENGTH_SHORT).show();}
+        },"bp-cyber-selftest").start();}catch(RuntimeException e){slot.release();Toast.makeText(this,"Impossible de lancer les tests. Réessayez.",Toast.LENGTH_SHORT).show();}
     }
+    /** Discard stale diagnostic dialogs when a host leaves its current navigation space. */
+    protected final void invalidateSecurityDelivery(){permissionsRequest++;}
     @Override protected void onResume(){super.onResume();securityResumed=true;}
     @Override protected void onPause(){securityResumed=false;permissionsRequest++;super.onPause();}
     @Override protected void onActivityResult(int request,int code,Intent data){

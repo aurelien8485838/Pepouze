@@ -23,6 +23,12 @@ public final class HomeUiStateTest {
                         else if (health==TcpHealth.State.DEGRADED) check(ui==HomeUiState.DEGRADED);
                         else check(ui==HomeUiState.TRANSITION);
                     }
+        HomeUiState[] states = HomeUiState.values();
+        HomeUiState.Tone[] expected = {HomeUiState.Tone.ACTIVE, HomeUiState.Tone.PAUSED,
+            HomeUiState.Tone.INFO, HomeUiState.Tone.INFO, HomeUiState.Tone.WARNING,
+            HomeUiState.Tone.WARNING, HomeUiState.Tone.WARNING, HomeUiState.Tone.ERROR, HomeUiState.Tone.INFO};
+        check(states.length == expected.length);
+        for (int i=0; i<states.length; i++) check(states[i].tone()==expected[i]);
         System.out.println("Home UI state: "+checks+" assertions OK; all 64 combinations");
     }
 }

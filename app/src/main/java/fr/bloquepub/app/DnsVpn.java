@@ -113,7 +113,7 @@ public final class DnsVpn extends VpnService {
             final Resolver localResolver=new Resolver(Net::resolve, SystemClock::elapsedRealtime,()->Rules.current().generation());resolver=localResolver;watchNetwork();
             workers=new ThreadPoolExecutor(4,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));workers.allowCoreThreadTimeOut(true);
             tcpWorkers=new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));tcpWorkers.allowCoreThreadTimeOut(true);
-            final NetworkDiagnostics stats=new NetworkDiagnostics();diagnostics=stats;localResolver.diagnostics(stats);
+            final NetworkDiagnostics stats=NetworkDiagnostics.forTunnel();diagnostics=stats;localResolver.diagnostics(stats);
             final TcpHealth health=new TcpHealth();tcpHealth=health;
             final ThreadPoolExecutor tcpPool=tcpWorkers;
             ThreadPoolExecutor pool=workers;recovering=false;active=true;getSharedPreferences("bp",0).edit().remove("vpn_error").apply();

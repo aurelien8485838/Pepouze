@@ -84,16 +84,16 @@ final class Updates {
         Net.Budget metadataBudget = new Net.Budget(15000);
         try { con = Net.get(API, false, metadataBudget); }
         catch (Net.HttpStatusException e) {
-            if (e.status == 404) return "Aucune publication accessible";
+            if (e.status == 404) return "Aucune version publiée accessible.";
             throw e;
         }
         JSONObject json;
         try { json = new JSONObject(new String(Net.read(Net.body(con, metadataBudget, 1024 * 1024), 1024 * 1024), StandardCharsets.UTF_8)); }
         finally { con.disconnect(); }
         String tag = string(json, "tag_name");
-        if (bool(json, "draft") || bool(json, "prerelease")) return "Publication non éligible";
+        if (bool(json, "draft") || bool(json, "prerelease")) return "Aucune mise à jour stable disponible.";
         String installed = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
-        if (!tag.startsWith("v") || !UpdatePolicy.newer(tag.substring(1), installed)) return "Aucune version plus récente";
+        if (!tag.startsWith("v") || !UpdatePolicy.newer(tag.substring(1), installed)) return "Aucune version plus récente.";
         JSONArray assets = json.getJSONArray("assets");
         JSONObject asset = null;
         for (int i = 0; i < assets.length(); i++) {
@@ -103,7 +103,7 @@ final class Updates {
                 asset = a;
             }
         }
-        if (asset == null) return "APK officiel absent";
+        if (asset == null) return "Fichier officiel de mise à jour absent.";
         // GitHub API digest required: no downgrade to an unbound checksum sidecar.
         UpdatePolicy.Release r = UpdatePolicy.release(tag, false, false, string(asset, "name"), string(asset, "state"),
                 string(asset, "browser_download_url"), string(asset, "digest"), integer(asset, "size"));

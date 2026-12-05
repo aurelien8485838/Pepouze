@@ -16,6 +16,25 @@ enum HomeUiState {
         }
     }
 
+    // Branding V2.8 visual correspondence only. Preserve resolver and warning predicate.
+    // UNKNOWN is a reserved drawable, not a new engine state.
+    enum Tone { ACTIVE, WARNING, ERROR, INFO, PAUSED }
+
+    Tone tone() {
+        switch (this) {
+            case ACTIVE: return Tone.ACTIVE;
+            case DEGRADED:
+            case DNS_OUTAGE:
+            case DNS_OUTAGE_UDP_ONLY: return Tone.WARNING;
+            case INCIDENT: return Tone.ERROR;
+            case STARTING:
+            case RECONNECTING:
+            case TRANSITION: return Tone.INFO;
+            case PAUSED: return Tone.PAUSED;
+            default: throw new AssertionError(this);
+        }
+    }
+
     boolean full() { return this == ACTIVE; }
     boolean warning() { return this == DNS_OUTAGE || this == DNS_OUTAGE_UDP_ONLY || this == DEGRADED || this == INCIDENT; }
 }

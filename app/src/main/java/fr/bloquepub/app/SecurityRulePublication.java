@@ -19,6 +19,18 @@ final class SecurityRulePublication {
                 default: return "Inactive : filtrage historique seul";
             }
         }
+        /** Short, human-facing summary; technical report wording remains in description(). */
+        String homeDescription() {
+            switch(this) {
+                case ACTIVE: return "Liste de sécurité vérifiée : filtrage actif.";
+                case EXPIRED: return "Indisponible : la liste de sécurité est expirée.";
+                case CLOCK_INVALID: return "Indisponible : vérifiez la date et l’heure du téléphone.";
+                case DISABLED: return "Désactivé.";
+                case NOT_CONFIGURED: return "Non activé : aucune liste de sécurité approuvée.";
+                case UNAVAILABLE: return "Indisponible : aucune liste de sécurité récente et vérifiée.";
+                default: return "Inactif : seul le filtrage habituel est disponible.";
+            }
+        }
     }
     static final class State implements DnsPolicy.RuleView {
         final FilterIndex index;
@@ -37,8 +49,8 @@ final class SecurityRulePublication {
         /** A published index does not establish that the VPN is actually filtering traffic. */
         String homeProtectionText(boolean tunnelReady){
             if(protection==Protection.ACTIVE&&!tunnelReady)
-                return "Liste authentifiée chargée ; protection effective non confirmée (VPN non opérationnel ou dégradé).";
-            return protection.description();
+                return "Liste de sécurité vérifiée. Protection non confirmée : filtrage arrêté ou limité.";
+            return protection.homeDescription();
         }
         public Object generation(){return generation;}
         public boolean blocked(String name){return index.blocked(name);}

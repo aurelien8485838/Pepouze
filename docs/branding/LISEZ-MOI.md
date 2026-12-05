@@ -1,3 +1,5 @@
+> Historique V2 : le référentiel actif est [Branding officiel V2.8](V2.8/INTEGRATION.md). Les anciennes instructions de copie ne doivent pas être appliquées au projet courant.
+
 # Pépouze — kit de marque V2 / candidat publication
 
 Commencer par CHARTE-V2.pdf, puis 11-validation/CHECKLIST.md. Le kit remplace la V1 : ne pas mélanger les logos ni les palettes.

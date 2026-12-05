@@ -1,11 +1,11 @@
-# Pépouze 1.9.6 — Candidate de développement non diffusable
+# Pépouz' 1.9.6 — Candidate de développement non diffusable
 
 État courant : 1.9.6 / versionCode 35. Voir [dossier de validation courant](docs/VALIDATION-1.9.6.md). Les sections par version ci-dessous sont historiques, notamment la cadence TCP de la 1.5.3 ; la 1.9.6 utilise une cadence adaptative au repos de 1 à 5 s.
 
-Bloqueur DNS Android gratuit, sans root ni compte. Projet Java 17, Android API 26 minimum, compileSdk et targetSdk 35. Le VPN local route seulement les adresses DNS virtuelles; le trafic restant passe normalement par le réseau. Les requêtes DNS autorisées sont transmises via HTTPS à Cloudflare, puis Google en secours; ces fournisseurs voient les requêtes. GitHub reçoit les requêtes de mise à jour et AdGuard les requêtes de téléchargement des filtres. Pépouze n'intègre aucune télémétrie ni journal de domaines.
+Bloqueur DNS Android gratuit, sans root ni compte. Projet Java 17, Android API 26 minimum, compileSdk et targetSdk 35. Le VPN local route seulement les adresses DNS virtuelles; le trafic restant passe normalement par le réseau. Les requêtes DNS autorisées sont transmises via HTTPS à Cloudflare, puis Google en secours; ces fournisseurs voient les requêtes. GitHub reçoit les requêtes de mise à jour et AdGuard les requêtes de téléchargement des filtres. Pépouz' n'intègre aucune télémétrie ni journal de domaines.
 
-## Identité Pépouze V2
-Ancien nom : BloquePub. Nouveau nom public : Pépouze, slogan « Naviguez pépouze. ». Le dépôt GitHub, les identifiants Android/JNI, la clé de signature et le contrat de fichiers de mise à jour historiques restent inchangés. Voir `docs/branding/INTEGRATION.md`.
+## Identité officielle Pépouz' — Branding V2.8
+Ancien nom commercial : Pépouze (historiquement BloquePub). Nouveau nom exact : Pépouz', slogan « Naviguez l’esprit tranquille. ». Les identifiants Android/JNI, le dépôt GitHub, la clé de signature et le contrat de fichiers de mise à jour historiques restent inchangés. Voir `docs/branding/V2.8/INTEGRATION.md`. Les anciens visuels V2 sont archivés hors des ressources Android. Migration BR4 validée sur hôte uniquement ; compilation, recette physique et publication non réalisées.
 
 ## Version 1.7.0 — mises à jour vérifiées
 

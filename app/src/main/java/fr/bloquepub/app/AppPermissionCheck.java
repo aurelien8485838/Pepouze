@@ -44,7 +44,7 @@ final class AppPermissionCheck {
             granted += observation.granted; notGranted += observation.notGranted;
         }
         String report(boolean partial) {
-            return "Pépouze — bilan agrégé des permissions (format 1)\n" + describe(partial) + "\n";
+            return "Pépouz' — bilan agrégé des permissions (format 1)\n" + describe(partial) + "\n";
         }
         String describe(boolean partial) {
             return "Périmètre : applications visibles via le lanceur uniquement, inventaire non exhaustif. "

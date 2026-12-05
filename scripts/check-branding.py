@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Static check of the integrated Pépouze brand; not an Android build."""
+"""Static check of the integrated Pépouz' brand; not an Android build."""
 from pathlib import Path
 import re, struct, xml.etree.ElementTree as ET
+
+# All checks below use explicit assertions; optimized Python would silently disable them.
+if not __debug__:
+    raise SystemExit("Branding verification requires Python without -O.")
 
 root = Path(__file__).resolve().parents[1]
 res = root / 'app/src/main/res'
@@ -30,8 +34,8 @@ assert app.get(ns+'icon') == '@mipmap/ic_launcher'
 assert app.get(ns+'roundIcon') == '@mipmap/ic_launcher_round'
 assert app.get(ns+'label') == '${appLabel}'
 strings = {x.get('name'): x.text for x in ET.parse(res/'values/strings.xml').getroot()}
-assert strings['app_name'] == 'Pépouze'
-assert strings['brand_slogan'] == 'Naviguez pépouze.'
+assert strings['app_name'] == "Pépouz\\'"
+assert strings['brand_slogan'] == 'Naviguez l’esprit tranquille.'
 for name in ['ic_launcher','ic_launcher_round']:
     for folder in ['mipmap-anydpi','mipmap-anydpi-v33']:
         node=ET.parse(res/folder/(name+'.xml')).getroot()
@@ -67,3 +71,61 @@ for folder in ['values','values-night']:
         assert ratio>=4.5, (folder,fg,bg,ratio)
         print(f'{folder}: {fg}/{bg} {ratio:.2f}:1')
 print(f'Branding static check OK: {len(xmls)} XML files; {len(list(res.rglob("*.png")))} PNG headers; names, resources, icons, contrast.')
+
+# V2.8 is the PO-approved asset source. Historical checks above remain active.
+import hashlib, json
+locked=json.loads((root/'docs/branding/V2.8/ressources-verrouillees.json').read_text())
+installed={k.removeprefix('overlay/'):v for k,v in locked.items() if k.startswith('overlay/')}
+assert len(installed)==29
+for rel,expected in installed.items():
+    assert hashlib.sha256((root/rel).read_bytes()).hexdigest()==expected, rel
+for folder in ('drawable','drawable-night'):
+    logo=ET.parse(res/folder/'pepouz_brand_logo.xml').getroot()
+    for mark in ('accent','apostrophe'):
+        paths=[p for p in logo.iter('path') if p.get(ns+'name')==mark]
+        assert len(paths)==1 and paths[0].get(ns+'strokeColor')=='#14B8A6', (folder,mark)
+for name,color in {'active':'#14B8A6','warning':'#F59E0B','error':'#DC2626','disabled':'#64748B','initializing':'#2563EB','unknown':'#64748B'}.items():
+    vector=ET.parse(res/'drawable'/('pepouz_'+name+'.xml')).getroot()
+    assert vector.tag=='vector'
+    assert any(p.get(ns+'strokeColor')==color for p in vector.iter('path')),name
+for folder in ('mipmap-anydpi','mipmap-anydpi-v33'):
+    for name in ('ic_launcher','ic_launcher_round'):
+        node=ET.parse(res/folder/(name+'.xml')).getroot()
+        assert node.find('foreground').get(ns+'drawable')=='@drawable/pepouz_launcher_foreground'
+        assert node.find('background').get(ns+'drawable')=='@color/pepouz_navy'
+        if folder.endswith('v33'):
+            assert node.find('monochrome').get(ns+'drawable')=='@drawable/pepouz_launcher_monochrome'
+# Detect duplicate definitions at the same resource qualifier, including values files.
+seen={}
+for p in sorted(res.rglob('*')):
+    if not p.is_file(): continue
+    folder=p.parent.name;kind=folder.split('-')[0]
+    if kind=='values':
+        keys=[(folder,n.get('type') if n.tag=='item' else n.tag,n.get('name')) for n in ET.parse(p).getroot() if n.get('name')]
+    else: keys=[(folder,kind,p.stem)]
+    for k in keys:
+        assert k not in seen,(k,p,seen.get(k))
+        seen[k]=p
+print(f'Branding V2.8: {len(installed)} locked files, six expressions, two logotypes, launcher and resource uniqueness OK.')
+
+# Prevent retired graphical identities from entering the Android resource tree again.
+legacy=root/'docs/branding/V2.8/legacy-android-res'
+legacy_hashes=json.loads((legacy/'SHA256.json').read_text())
+assert len(legacy_hashes)==11
+legacy_names={Path(rel).stem for rel in legacy_hashes}
+for rel,digest in legacy_hashes.items():
+    assert hashlib.sha256((legacy/rel).read_bytes()).hexdigest()==digest,rel
+for p in res.rglob('*'):
+    if p.is_file() and p.parent.name.startswith('drawable'):
+        assert p.stem not in legacy_names,p
+for p in (root/'app/src/main').rglob('*'):
+    if p.is_file() and p.suffix in ('.xml','.java'):
+        text=p.read_text()
+        for name in legacy_names:
+            assert not re.search(r'(?:@drawable/|R\.drawable\.)'+re.escape(name)+r'\b',text),(p,name)
+# Documented tokens must match the locked installed palettes exactly.
+tokens=json.loads((root/'docs/branding/V2.8/tokens.json').read_text())['colors']
+for folder,mode in [('values','light'),('values-night','dark')]:
+    installed_palette={c.get('name').removeprefix('pepouze_'):c.text for c in ET.parse(res/folder/'pepouze_colors.xml').getroot()}
+    assert tokens[mode]==installed_palette,(folder,mode)
+print('Branding isolation: 11 historical files archived, no active drawable reference, documented palette matches.')

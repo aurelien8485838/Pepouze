@@ -1,3 +1,5 @@
+> Historique V2 : remplacé pour les choix artistiques par [Branding officiel V2.8](V2.8/INTEGRATION.md). Ne pas réappliquer cet overlay historique sur la base actuelle.
+
 # Pépouze — intégration de l’identité V2 dans la version 1.3.6
 
 ## Source de vérité

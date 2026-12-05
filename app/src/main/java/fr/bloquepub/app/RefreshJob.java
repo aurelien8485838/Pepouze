@@ -14,11 +14,11 @@ public final class RefreshJob extends JobService {
     static boolean manual(Context c){
         JobScheduler j=c.getSystemService(JobScheduler.class);
         if(j.getPendingJob(MANUAL)!=null)return true;
-        c.getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification en attente de réseau…").apply();
+        c.getSharedPreferences("bp",0).edit().putString("refresh_status","En attente de connexion Internet…").apply();
         try{
             if(j.schedule(new JobInfo.Builder(MANUAL,new ComponentName(c,RefreshJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())==JobScheduler.RESULT_SUCCESS)return true;
-            c.getSharedPreferences("bp",0).edit().putString("refresh_status","Planification refusée").apply();
-        }catch(RuntimeException e){c.getSharedPreferences("bp",0).edit().putString("refresh_status","Planification indisponible").apply();}
+            c.getSharedPreferences("bp",0).edit().putString("refresh_status","La vérification n’a pas pu démarrer.").apply();
+        }catch(RuntimeException e){c.getSharedPreferences("bp",0).edit().putString("refresh_status","Impossible de programmer la vérification.").apply();}
         return false;
     }
     @Override public boolean onStartJob(JobParameters p){
@@ -26,12 +26,12 @@ public final class RefreshJob extends JobService {
         final java.util.concurrent.FutureTask<Void> task=new java.util.concurrent.FutureTask<Void>(()->{
             boolean fail=false;
             if(id!=APK){String outcome;
-                try{Rules.refresh(this);outcome="Filtres actualisés";}catch(Exception e){fail=true;outcome="Échec d’actualisation des filtres";}
+                try{Rules.refresh(this);outcome="Filtres mis à jour.";}catch(Exception e){fail=true;outcome="Impossible de mettre à jour les filtres.";}
                 if(!Thread.currentThread().isInterrupted())getSharedPreferences("bp",0).edit().putString("filter_status",outcome).apply();
             }
             if(Thread.currentThread().isInterrupted())return null;
             if(id!=FILTER){String outcome;
-                try{outcome=Updates.check(this);}catch(Exception e){fail=true;outcome="Vérification APK indisponible ou rejetée";}
+                try{outcome=Updates.check(this);}catch(Exception e){fail=true;outcome="Mise à jour indisponible ou non vérifiée.";}
                 if(!Thread.currentThread().isInterrupted())getSharedPreferences("bp",0).edit().putString("apk_status",outcome).apply();
             }
             if(Thread.currentThread().isInterrupted())return null;
@@ -41,12 +41,12 @@ public final class RefreshJob extends JobService {
         }){
             @Override protected void done(){
                 // Completion must refer to this exact execution, not a rescheduled job with the same id.
-                main.post(()->{if(running.get(id)!=this)return;running.remove(id);if(isCancelled())return;try{get();if(id==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification terminée").apply();jobFinished(p,false);}catch(Exception e){if(id==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification partielle ou indisponible").apply();jobFinished(p,true);}});
+                main.post(()->{if(running.get(id)!=this)return;running.remove(id);if(isCancelled())return;try{get();if(id==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification terminée").apply();jobFinished(p,false);}catch(Exception e){if(id==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification incomplète. Réessayez.").apply();jobFinished(p,true);}});
             }
         };
         if(id==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification en cours…").apply();
         running.put(id,task);executor.execute(task);return true;
     }
-    @Override public boolean onStopJob(JobParameters p){executor.cancel(running.remove(p.getJobId()));if(p.getJobId()==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification interrompue, nouvelle tentative prévue").apply();return true;}
+    @Override public boolean onStopJob(JobParameters p){executor.cancel(running.remove(p.getJobId()));if(p.getJobId()==MANUAL)getSharedPreferences("bp",0).edit().putString("refresh_status","Vérification interrompue. Nouvelle tentative prévue.").apply();return true;}
     @Override public void onDestroy(){for(FutureTask<?> f:running.values())executor.cancel(f);running.clear();executor.shutdownNow();super.onDestroy();}
 }
