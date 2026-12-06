@@ -37,7 +37,26 @@ class UiPolicy(unittest.TestCase):
             self.assertIn(marker,s)
         root=ET.parse(RES/'values/strings.xml').getroot()
         self.assertIn('incomplet',root.find("string[@name='ui_security_report_failed']").text)
-        self.assertEqual({x.attrib['quantity'] for x in root.find("plurals[@name='ui_security_apps_count']")},{'one','other'})
+        self.assertEqual({x.attrib['quantity'] for x in root.find("plurals[@name='ui_security_apps_count']")},{'one','many','other'})
+    def test_lint_21a2_text_resources_and_retirement(self):
+        root=ET.parse(RES/'values/strings.xml').getroot()
+        plurals={x.get('quantity'):x.text for x in root.find("plurals[@name='ui_security_apps_count']")}
+        self.assertEqual(plurals['one'],'%d application examinée.')
+        self.assertEqual(plurals['many'],plurals['other'])
+        self.assertEqual(plurals['other'],'%d applications examinées.')
+        self.assertEqual(root.find("string[@name='ui_audit_reference_need_test']").text,'Terminez un test complet.')
+        self.assertIn('comparisonStatus.setText(R.string.ui_audit_reference_need_test)',source('TestCenterActivity'))
+        retired={x.get('name'):x.text for x in ET.parse(ROOT/'docs/codex/RETIRED-UI-21A2.xml').getroot()}
+        self.assertEqual(set(retired),{'brand_description','ui_settings','ui_exclusions_help'})
+        for name in retired:
+            self.assertIsNone(root.find(f"string[@name='{name}']"))
+        for p in MAIN.rglob('*'):
+            if p.is_file() and p.suffix in ('.java','.xml'):
+                for name in retired:
+                    self.assertNotRegex(p.read_text(),r'(?:@string/|R\.string\.)'+name+r'\b')
+                for name in ('warning_ink','warning_fill','info_fill','error_fill'):
+                    self.assertNotRegex(p.read_text(),r'(?:@color/|R\.color\.)pepouze_status_'+name+r'\b')
+
     def test_security_worker_failure_guard_and_notification_expansion(self):
         s=source('SecurityDiagnosticActivity').split('protected final void cyberSelfTest(',1)[1].split('protected final void invalidateSecurityDelivery',1)[0]
         for marker in ('catch(RuntimeException e)', 'request!=permissionsRequest||!idle.getAsBoolean()', 'R.string.ui_security_test_failed', 'finally{slot.release();}'):
@@ -516,8 +535,10 @@ class UiPolicy(unittest.TestCase):
         expected={'warning_ink','warning_fill','info_ink','info_fill','error_fill'}
         for folder in ('values','values-night'):
             brand={x.get('name'):x.text for x in ET.parse(RES/folder/'pepouze_colors.xml').getroot()}
-            status={x.get('name').removeprefix('pepouze_status_'):x.text for x in ET.parse(RES/folder/'pepouze_status_colors.xml').getroot()}
+            status={x.get('name').removeprefix('pepouze_status_'):x.text for x in ET.parse(ROOT/'docs/branding/V2.8/legacy-android-res'/folder/'pepouze_status_colors.xml').getroot()}
             self.assertEqual(set(status),expected)
+            active={x.get('name').removeprefix('pepouze_status_'):x.text for x in ET.parse(RES/folder/'pepouze_status_colors.xml').getroot()}
+            self.assertEqual(active,{'info_ink':status['info_ink']})
             for name in ('warning','info','error'):
                 ink=brand['pepouze_error'] if name=='error' else status[name+'_ink']
                 for bg in (status[name+'_fill'],brand['pepouze_surface']):
@@ -545,7 +566,8 @@ class UiPolicy(unittest.TestCase):
         import hashlib, json
         archive=ROOT/'docs/branding/V2.8/legacy-android-res'
         manifest=json.loads((archive/'SHA256.json').read_text())
-        self.assertEqual(len(manifest),11)
+        self.assertEqual(len(manifest),13)
+        self.assertEqual(sum(Path(rel).parent.name.startswith("drawable") for rel in manifest),11)
         names={Path(rel).stem for rel in manifest}
         for rel,digest in manifest.items():
             self.assertEqual(hashlib.sha256((archive/rel).read_bytes()).hexdigest(),digest)

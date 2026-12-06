@@ -111,7 +111,8 @@ print(f'Branding V2.8: {len(installed)} locked files, six expressions, two logot
 # Prevent retired graphical identities from entering the Android resource tree again.
 legacy=root/'docs/branding/V2.8/legacy-android-res'
 legacy_hashes=json.loads((legacy/'SHA256.json').read_text())
-assert len(legacy_hashes)==11
+assert len(legacy_hashes)==13
+assert sum(Path(rel).parent.name.startswith("drawable") for rel in legacy_hashes)==11
 legacy_names={Path(rel).stem for rel in legacy_hashes}
 for rel,digest in legacy_hashes.items():
     assert hashlib.sha256((legacy/rel).read_bytes()).hexdigest()==digest,rel
@@ -128,4 +129,9 @@ tokens=json.loads((root/'docs/branding/V2.8/tokens.json').read_text())['colors']
 for folder,mode in [('values','light'),('values-night','dark')]:
     installed_palette={c.get('name').removeprefix('pepouze_'):c.text for c in ET.parse(res/folder/'pepouze_colors.xml').getroot()}
     assert tokens[mode]==installed_palette,(folder,mode)
-print('Branding isolation: 11 historical files archived, no active drawable reference, documented palette matches.')
+for folder in ('values','values-night'):
+    legacy_colors={x.get('name'):x.text for x in ET.parse(legacy/folder/'pepouze_status_colors.xml').getroot()}
+    active_colors={x.get('name'):x.text for x in ET.parse(res/folder/'pepouze_status_colors.xml').getroot()}
+    assert set(legacy_colors)=={'pepouze_status_'+n for n in ('warning_ink','warning_fill','info_ink','info_fill','error_fill')}
+    assert active_colors=={'pepouze_status_info_ink':legacy_colors['pepouze_status_info_ink']}
+print('Branding isolation: 11 historical graphical files and 2 original color sets archived; no active legacy drawable reference, active initialization ink unchanged, documented palette matches.')

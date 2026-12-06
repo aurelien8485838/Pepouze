@@ -9,5 +9,7 @@
   "drawable-nodpi/pepouze_error.png": "039d3b4a51d2b0b6d1693194d48ad4020e43e23a97f10cd9a30415a7bf2667ff",
   "drawable-nodpi/pepouze_happy.png": "a3273fc29cc16be96cd6d83c6e34148f2bcd2661b40694b34056ba5c68ecac13",
   "drawable-nodpi/pepouze_logo.png": "e64b101e3b6741c10a67f55627beed7ca4d3dc957ac12049cb861ca60038b722",
-  "drawable-nodpi/pepouze_pause.png": "aae4a18c72766c50a36c0a5a913a7d9b2fd35b5963c016f954c090260c32b49b"
+  "drawable-nodpi/pepouze_pause.png": "aae4a18c72766c50a36c0a5a913a7d9b2fd35b5963c016f954c090260c32b49b",
+  "values/pepouze_status_colors.xml": "2746a24ed6434c2ff8b8c516deb26ffacc04a7f99cf78f5ebd371a5d1c909701",
+  "values-night/pepouze_status_colors.xml": "8690c515317653e02d1909d0ef805c263211fc698ad33226cac17559ed416e76"
 }

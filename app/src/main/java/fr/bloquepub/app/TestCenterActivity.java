@@ -87,7 +87,7 @@ public final class TestCenterActivity extends SecurityDiagnosticActivity {
         BrandUi.heading(l,R.string.ui_audit_comparison);
         text(l,getString(R.string.ui_audit_comparison_help),14);
         comparisonStatus=text(l,getString(R.string.ui_audit_comparison_empty),14);comparisonStatus.setSaveEnabled(false);comparisonStatus.setTextIsSelectable(true);
-        button(l,"Utiliser le dernier test comme référence",()->{if(operationBlocked())return;if(current==null){comparisonStatus.setText("Terminez un test complet.");return;}reference=current;comparisonText="";refreshComparison();});
+        button(l,"Utiliser le dernier test comme référence",()->{if(operationBlocked())return;if(current==null){comparisonStatus.setText(R.string.ui_audit_reference_need_test);return;}reference=current;comparisonText="";refreshComparison();});
         button(l,"Comparer avec la référence",this::confirmComparison);
         button(l,"Importer des résultats…",this::chooseImport);
         text(l,getString(R.string.ui_audit_import_help),14);

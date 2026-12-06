@@ -17,7 +17,6 @@
     <string name="error_title">Filtrage indisponible</string>
     <string name="retry">Réessayer</string>
     <string name="brand_slogan">Naviguez l’esprit tranquille.</string>
-    <string name="brand_description">Filtrage DNS gratuit, sans modifier le système Android.</string>
     <string name="brand_active_detail">Les applications exclues ne sont pas filtrées.</string>
     <string name="brand_pause_detail">Vos requêtes DNS ne sont plus filtrées par Pépouz\'.</string>
     <string name="brand_reconnecting_detail">Le service tente de rétablir la connexion.</string>
@@ -67,7 +66,6 @@
     <string name="ui_notes">Observations facultatives</string>
     <string name="ui_expand">Afficher : %1$s</string>
     <string name="ui_collapse">Masquer : %1$s</string>
-    <string name="ui_settings">Réglages et outils</string>
     <string name="ui_blocked_label">Requêtes DNS bloquées</string>
     <string name="ui_count_value">%1$,d</string>
     <string name="ui_current_tunnel">Session en cours</string>
@@ -75,7 +73,6 @@
     <string name="ui_short_limits">Le filtrage DNS ne masque pas votre identité et ne bloque pas toutes les publicités.</string>
     <string name="ui_starting_detail">Le service de filtrage démarre.</string>
     <string name="ui_notifications">Notifications Android</string>
-    <string name="ui_exclusions_help">Les domaines autorisés et les applications exclues échappent au filtrage correspondant.</string>
     <string name="ui_domain_help">Saisissez les domaines à autoriser (ex. exemple.fr), sans https:// ni chemin. Séparez-les par des virgules ou des lignes. Maximum : 1 024 domaines et 32 768 caractères.</string>
     <string name="ui_domain_hint">exemple.fr, autre.fr</string>
     <string name="ui_install_checking">Vérification de la mise à jour…</string>
@@ -121,6 +118,7 @@
     <string name="ui_audit_export_lost">Le rapport temporaire a été perdu. Relancez l’export.</string>
     <string name="ui_audit_comparison_ready">Deux tests disponibles. Vérifiez les conditions avant de comparer.</string>
     <string name="ui_audit_comparison_empty">Aucun test de référence sélectionné.</string>
+    <string name="ui_audit_reference_need_test">Terminez un test complet.</string>
     <string name="ui_audit_import_help">L’origine des résultats importés n’est pas confirmée. Seules les valeurs sont affichées, sans conclusion ni calcul d’écart.</string>
     <string name="ui_audit_comparison_help">Choisissez un test de référence. Effectuez les deux tests dans des conditions similaires. La référence est conservée uniquement dans cet écran.</string>
     <string name="ui_vpn_start_failed">Impossible de démarrer le filtrage. Réessayez.</string>
@@ -188,6 +186,7 @@
     <string name="ui_security_test_failed">Impossible de terminer les tests. Réessayez.</string>
     <plurals name="ui_security_apps_count">
         <item quantity="one">%d application examinée.</item>
+        <item quantity="many">%d applications examinées.</item>
         <item quantity="other">%d applications examinées.</item>
     </plurals>
 

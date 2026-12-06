@@ -1,5 +1,7 @@
 # État de reprise — 5 décembre 2026
 
+**Dernière base locale : 21a2** — audit des 40 avertissements identiques debug/release de la CI 47584087134 (20f2, commit 78d456ce87657d5dd3bb04a0718a95427e5e7321, huit jobs actifs réussis). 9 avertissements traités dans les sources, 31 maintenus avec justification ou recette ; nouveau Lint non exécuté. 258 Python (98 UI, 34 confidentialité), 62 groupes JVM réussis en deux passages ; branding/supply-chain réussis, 29 fichiers officiels inchangés. Voir [AUDIT-21A2.md](AUDIT-21A2.md) et [LINT-21A2.tsv](LINT-21A2.tsv). Nouveau patch incrémental, CI et recette physique ouvertes. A-008, A-014 et cyberprotection spécialisée restent ouverts. Version 1.9.6/35, publication verrouillée.
+
 **Dernière base locale : 20f2** — protocole et matrice de recette `RECETTE-20F2.md` / `.tsv`, tous cas NON TESTÉ pour la candidate finale ; aucun changement fonctionnel. Preuves hôte 20f1 conservées, CI 19o2 distincte. Prochain 20f3 patch global exact, puis CI et recette. A-008/A-014 et cyberprotection spécialisée non active restent ouverts. Version 1.9.6/35, publication verrouillée.
 
 **Dernière base locale : 20f1** — contre-audit transversal documentaire, JVM complète et 257 Python réussis, branding/supply-chain conformes ; distant confirmé 475eb98d5fbdeff6102dc765028e241594ee89ff. Voir `AUDIT-20F1.md`. Cyberprotection spécialisée non active, A-008 Maven et A-014 licences ouverts. Prochain 20f2, puis patch et recette. Version 1.9.6/35, publication verrouillée.

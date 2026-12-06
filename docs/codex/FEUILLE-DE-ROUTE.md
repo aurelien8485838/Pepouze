@@ -360,3 +360,6 @@ Lot 20d3 — confidentialité des exports : copie défensive bornée, test de mu
 20f1 — contre-audit transversal et inventaire des portes de qualification ; JVM et 257 Python réussis. [Audit](AUDIT-20F1.md). Aucun changement fonctionnel ; 20f2 matrice de recette et preuves, puis patch global.
 
 20f2 — protocole et matrice de recette [RECETTE-20F2.md](RECETTE-20F2.md), [fiche TSV](RECETTE-20F2.tsv). Préparation documentaire uniquement ; prochain 20f3 patch global, CI du commit exact et recette physique.
+
+
+21a2 — CI 47584087134 du lot 20f2 réussie (8 jobs), audit individuel des 40 avertissements Lint identiques debug/release ; 9 traités dans les sources, 31 conservés/à qualifier, aucun asset officiel modifié. [Audit](AUDIT-21A2.md), [inventaire](LINT-21A2.tsv). 258 Python et 62 groupes JVM réussis ; prochain patch incrémental, nouvelle CI/Lint, recette fonctionnelle et mesures Android. A-008/A-014 ouverts, cyberprotection spécialisée non active ; publication verrouillée.
