@@ -1,5 +1,9 @@
 # État de reprise — 5 décembre 2026
 
+**Base locale 21f8** — contrôle obligatoire de l’empreinte revue avant signature hors ligne ; 5 tests ciblés réussis, OpenSSL/Java interopérables. Aucun changement Android, plafond inchangé, activation bloquée. Distant 883decb88f0c92af0fc4889a09395a4ebb3268ec confirmé. Voir [AUDIT-21F8.md](AUDIT-21F8.md). Prochain : qualification réelle et patch global des optimisations.
+
+**Base locale 21f5a** — suppression de la regex de suffixe du parseur spécialisé, 20 059 assertions ciblées réussies, allocations cumulées JVM réduites ; voir AUDIT-21F5A.md. Plafonds et activation inchangés. CI et recette ouvertes. Prochain : fusion des ensembles.
+
 **Dernière base locale : 21a2** — audit des 40 avertissements identiques debug/release de la CI 47584087134 (20f2, commit 78d456ce87657d5dd3bb04a0718a95427e5e7321, huit jobs actifs réussis). 9 avertissements traités dans les sources, 31 maintenus avec justification ou recette ; nouveau Lint non exécuté. 258 Python (98 UI, 34 confidentialité), 62 groupes JVM réussis en deux passages ; branding/supply-chain réussis, 29 fichiers officiels inchangés. Voir [AUDIT-21A2.md](AUDIT-21A2.md) et [LINT-21A2.tsv](LINT-21A2.tsv). Nouveau patch incrémental, CI et recette physique ouvertes. A-008, A-014 et cyberprotection spécialisée restent ouverts. Version 1.9.6/35, publication verrouillée.
 
 **Dernière base locale : 20f2** — protocole et matrice de recette `RECETTE-20F2.md` / `.tsv`, tous cas NON TESTÉ pour la candidate finale ; aucun changement fonctionnel. Preuves hôte 20f1 conservées, CI 19o2 distincte. Prochain 20f3 patch global exact, puis CI et recette. A-008/A-014 et cyberprotection spécialisée non active restent ouverts. Version 1.9.6/35, publication verrouillée.
@@ -458,3 +462,9 @@ Lot 19h / 8h : cartes Protection, avertissement prioritaire, limites repliables,
 
 
 Lot 19k1 / 8k : retours d’état du centre de tests, sept ressources textuelles, explication des exports désactivés, deux nouveaux contrôles UI. Base 19j2 vérifiée ; suite JVM complète code 0, 240 tests Python dont 80 UI, branding/supply-chain réussis. Recette Android ouverte ; distant non revérifié. Prochain 19k2, autres interfaces transversales. Voir UI-UX-AUDIT-19K1.md.
+
+21f5b — fusion sans copie HashSet, 35260 assertions ciblées, allocations JVM -55 % sur corpus synthétique. Voir [audit](AUDIT-21F5B.md). Pas de CI du delta ni recette physique ; prochain 21f5c.
+
+21f5c — Lecture par blocs, 35301 assertions ciblées réussies ; [audit](AUDIT-21F5C.md). Prochain 21f6, qualification générale.
+
+21f6b — compactage interruptible du candidat spécialisé, 35343 assertions ciblées, 7 autres groupes ciblés réussis ; délai injecté <1 ms sur 12 essais JVM, reconstruction médiane +13,98 % sur trois mesures par variante. [Audit](AUDIT-21F6B.md). Distant 883decb88f0c92af0fc4889a09395a4ebb3268ec confirmé. Prochain 21f6c : réduire le surcoût des checkpoints ; limites de production et publication inchangées.

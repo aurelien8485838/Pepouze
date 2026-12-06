@@ -363,3 +363,11 @@ Lot 20d3 — confidentialité des exports : copie défensive bornée, test de mu
 
 
 21a2 — CI 47584087134 du lot 20f2 réussie (8 jobs), audit individuel des 40 avertissements Lint identiques debug/release ; 9 traités dans les sources, 31 conservés/à qualifier, aucun asset officiel modifié. [Audit](AUDIT-21A2.md), [inventaire](LINT-21A2.tsv). 258 Python et 62 groupes JVM réussis ; prochain patch incrémental, nouvelle CI/Lint, recette fonctionnelle et mesures Android. A-008/A-014 ouverts, cyberprotection spécialisée non active ; publication verrouillée.
+
+21f5b — fusion optimisée localement ; [audit](AUDIT-21F5B.md). Prochain 21f5c puis qualification globale.
+
+21f5c — Lecture optimisée localement ; compactage inchangé. Prochain 21f6, qualification générale et étude de l’annulation.
+
+21f6b — annulation coopérative du candidat de cyberprotection ; [audit](AUDIT-21F6B.md). Prochain 21f6c : mesure et réduction du surcoût de reconstruction, puis 21f7. Recette physique ouverte ; patch global différé.
+
+21f8 — signature liée à l’empreinte revue, [audit](AUDIT-21F8.md). Préqualification/signature ciblées réussies. Liste réelle et recette physique ouvertes ; activation et publication verrouillées.

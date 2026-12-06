@@ -1,9 +1,19 @@
 package fr.bloquepub.app;
 import java.util.*;
+import java.io.InterruptedIOException;
 /** Exact immutable suffix index: sorted packed characters and offsets, no per-rule objects retained. */
 final class FilterIndex {
     private final Packed deny,allow;
-    FilterIndex(Set<String>d,Set<String>a){allow=new Packed(a,null);deny=new Packed(d,allow);}
+    FilterIndex(Set<String>d,Set<String>a){this(d,a,false);}
+    private FilterIndex(Set<String>d,Set<String>a,boolean cancellable){
+        checkpoint(cancellable);allow=new Packed(a,null,cancellable);deny=new Packed(d,allow,cancellable);checkpoint(cancellable);
+    }
+    /** Only staging opts into cancellation; historical synchronous callers are unchanged. */
+    static FilterIndex interruptible(Set<String>d,Set<String>a)throws InterruptedIOException{
+        try{return new FilterIndex(d,a,true);}catch(BuildInterrupted e){throw new InterruptedIOException("Index construction interrupted");}
+    }
+    private static final class BuildInterrupted extends RuntimeException {}
+    private static void checkpoint(boolean enabled){if(enabled&&Thread.currentThread().isInterrupted())throw new BuildInterrupted();}
     // A suffix cannot occur in the source if no rule has its length.
     // Only materialize plausible suffixes; retain exact HashSet membership checks.
     private static boolean hasParent(String n,Set<String> source,BitSet lengths){
@@ -20,19 +30,23 @@ final class FilterIndex {
     boolean auditSample(){return deny.auditSample()&&allow.auditSample();}
     private static final class Packed {
         final byte[] ascii;final char[] wide;final int[] offsets;
-        Packed(Set<String> source,Packed exceptions){
+        Packed(Set<String> source,Packed exceptions,boolean cancellable){
             // Collect the retained references directly: no second hash table or nodes.
             BitSet lengths=new BitSet(254);
-            for(String n:source)lengths.set(n.length());
+            for(String n:source){checkpoint(cancellable);lengths.set(n.length());}
             String[] sorted=new String[source.size()];int count=0;
             for(String n:source){
+                checkpoint(cancellable);
                 if(exceptions!=null&&exceptions.suffix(n,n.length()))continue;
                 if(!hasParent(n,source,lengths))sorted[count++]=n;
             }
-            Arrays.sort(sorted,0,count);offsets=new int[count+1];boolean narrow=true;int total=0;
-            for(int i=0;i<count;i++){String s=sorted[i];offsets[i]=total;total=Math.addExact(total,s.length());for(int j=0;j<s.length();j++)if(s.charAt(j)>127)narrow=false;}
+            checkpoint(cancellable);
+            if(cancellable)Arrays.sort(sorted,0,count,(left,right)->{checkpoint(true);return left.compareTo(right);});
+            else Arrays.sort(sorted,0,count);
+            checkpoint(cancellable);offsets=new int[count+1];boolean narrow=true;int total=0;
+            for(int i=0;i<count;i++){checkpoint(cancellable);String s=sorted[i];offsets[i]=total;total=Math.addExact(total,s.length());for(int j=0;j<s.length();j++)if(s.charAt(j)>127)narrow=false;}
             offsets[count]=total;ascii=narrow?new byte[total]:null;wide=narrow?null:new char[total];int at=0;
-            for(int i=0;i<count;i++){String s=sorted[i];for(int j=0;j<s.length();j++){char c=s.charAt(j);if(narrow)ascii[at++]=(byte)c;else wide[at++]=c;}}
+            for(int i=0;i<count;i++){checkpoint(cancellable);String s=sorted[i];for(int j=0;j<s.length();j++){char c=s.charAt(j);if(narrow)ascii[at++]=(byte)c;else wide[at++]=c;}}
         }
         boolean auditSample(){
             if((ascii==null)==(wide==null)||offsets.length==0)return false;
