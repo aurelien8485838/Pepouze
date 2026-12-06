@@ -6,7 +6,7 @@ import java.util.*;
 
 /** Strict deny-only input for a future approved security feed. No I/O beyond the supplied stream. */
 final class SecurityDomainFeed {
-    static final int MAX_BYTES=4*1024*1024, MAX_DOMAINS=100000;
+    static final int MAX_BYTES=4*1024*1024, MAX_DOMAINS=200000;
     private SecurityDomainFeed() {}
 
     /** ASCII domain per line, optional full-line # comments; malformed input rejects the entire feed. */

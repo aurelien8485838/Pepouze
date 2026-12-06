@@ -2,9 +2,9 @@ name: Android CI — Pépouze
 on:
   workflow_dispatch:
   push:
-    branches: [main, codex/preparation-1.6.2, codex/preparation-1.6.3, codex/preparation-1.6.4, codex/preparation-1.7.0, codex/preparation-1.8.0, codex/preparation-1.9.0, codex/preparation-1.9.1, codex/preparation-1.9.2, codex/preparation-1.9.3, codex/preparation-1.9.4, codex/preparation-1.9.5, codex/preparation-1.9.6, codex/audit-licences-1.9.2, codex/validation-1.6.1]
-    tags: ['v*']
-  pull_request:
+    branches: [codex/experimental-dns-21f23]
+env:
+  ORG_GRADLE_PROJECT_pepouzExperimental: 'true'
 permissions:
   contents: read
 jobs:
@@ -118,6 +118,7 @@ jobs:
           path: experimental/smoltcp/target/${{ matrix.target }}/release/libbloquepub_tcp_spike.so
           if-no-files-found: error
   android-build:
+    if: github.ref == 'refs/heads/codex/experimental-dns-21f23'
     needs: android-native
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -162,7 +163,8 @@ jobs:
           if test -f gradle/verification-metadata.xml; then
             python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml
           fi
-          python3 scripts/test-android-privacy.py
+          python3 scripts/test-experimental-privacy.py
+          bash scripts/test-experimental-feed.sh
           python3 scripts/test-ui-policy.py
           python3 scripts/test-qualify-security-feed.py
           python3 scripts/test-sign-security-feed.py
@@ -193,7 +195,7 @@ jobs:
           sha256sum Pepouze-test.apk > Pepouze-test.apk.sha256
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Pepouze-test
+          name: Pepouze-test-experimental-dns
           path: |
             Pepouze-test.apk
             Pepouze-test.apk.sha256

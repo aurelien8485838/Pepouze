@@ -1,15 +1,19 @@
 apply plugin: 'com.android.application'
+// This checkout is a test-only candidate. Explicit opt-in; never use release credentials.
+if (providers.gradleProperty('pepouzExperimental').orNull != 'true' || System.getenv('BP_KEYSTORE')) {
+    throw new GradleException('Experimental DNS build requires explicit opt-in and no production keystore')
+}
 android {
     buildFeatures { buildConfig true }
     namespace 'fr.bloquepub.app'
     compileSdk 35
     defaultConfig {
-        applicationId 'fr.bloquepub.app'
+        applicationId 'fr.bloquepub.app.experimental'
         minSdk 26
         targetSdk 35
         versionCode 35
-        versionName '1.9.6'
-        manifestPlaceholders = [appLabel: '@string/app_name']
+        versionName '1.9.6-experimental'
+        manifestPlaceholders = [appLabel: '@string/experimental_app_name']
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     signingConfigs {

@@ -1,5 +1,7 @@
 # État de reprise — 5 décembre 2026
 
+
+**Copie expérimentale 21f23 uniquement** — isolation CI/Gradle et contrôles dédiés ; voir AUDIT-21F23.md. Aucun changement de production. Compilation et suite JVM intégrale à confirmer.
 **Base locale 21f8** — contrôle obligatoire de l’empreinte revue avant signature hors ligne ; 5 tests ciblés réussis, OpenSSL/Java interopérables. Aucun changement Android, plafond inchangé, activation bloquée. Distant 883decb88f0c92af0fc4889a09395a4ebb3268ec confirmé. Voir [AUDIT-21F8.md](AUDIT-21F8.md). Prochain : qualification réelle et patch global des optimisations.
 
 **Base locale 21f5a** — suppression de la regex de suffixe du parseur spécialisé, 20 059 assertions ciblées réussies, allocations cumulées JVM réduites ; voir AUDIT-21F5A.md. Plafonds et activation inchangés. CI et recette ouvertes. Prochain : fusion des ensembles.
@@ -468,3 +470,7 @@ Lot 19k1 / 8k : retours d’état du centre de tests, sept ressources textuelles
 21f5c — Lecture par blocs, 35301 assertions ciblées réussies ; [audit](AUDIT-21F5C.md). Prochain 21f6, qualification générale.
 
 21f6b — compactage interruptible du candidat spécialisé, 35343 assertions ciblées, 7 autres groupes ciblés réussis ; délai injecté <1 ms sur 12 essais JVM, reconstruction médiane +13,98 % sur trois mesures par variante. [Audit](AUDIT-21F6B.md). Distant 883decb88f0c92af0fc4889a09395a4ebb3268ec confirmé. Prochain 21f6c : réduire le surcoût des checkpoints ; limites de production et publication inchangées.
+
+21f17 — garde-fou obligatoire avant signature, contrôle PSL et racines protégées ; un refus sur la liste réelle, sans activation. [Audit](AUDIT-21F17.md). Prochain : revue du refus et qualification du référentiel.
+
+21f18 — support du texte officiel PSL, garde-fou des ancêtres renforcé ; 7 tests ciblés réussis. [Audit](AUDIT-21F18.md). Prochain : obtenir et qualifier la PSL officielle complète. Aucun changement Android, activation/publication verrouillées.

@@ -1,0 +1,35 @@
+package fr.bloquepub.app;
+import java.nio.file.*;
+import java.io.*;
+import java.util.*;
+public final class ExperimentalFeedBootstrapTest {
+    static int checks;
+    static void ok(boolean b){if(!b)throw new AssertionError("check "+(checks+1));checks++;}
+    public static void main(String[] args)throws Exception {
+        Path assets=Path.of(args[0]);
+        long expiry=SecurityManifestWire.decode(Files.readAllBytes(assets.resolve("experimental-manifest.txt"))).expires;
+        var domains=SecurityDomainFeed.read(Files.newInputStream(assets.resolve("experimental-domains.txt")));
+        ok(domains.size()==127749);
+        Iterator<String> it=domains.iterator();String allowed=it.next(),blocked=it.next();
+        while(blocked.endsWith("."+allowed))blocked=it.next();
+        Path dir=Files.createTempDirectory("pepouz-exp");
+        ExperimentalFeedBootstrap.Assets source=name->Files.newInputStream(assets.resolve(name));
+        var runtime=ExperimentalFeedBootstrap.create(dir,source,()->expiry-1000);
+        runtime.replaceBase(Set.of("ads.example"),Set.of(allowed),false,()->{});
+        ok(runtime.current().protection==SecurityRulePublication.Protection.ACTIVE);
+        ok(runtime.current().blocked(blocked)&&runtime.current().blocked("ads.example")&&!runtime.current().blocked(allowed));
+        var restarted=ExperimentalFeedBootstrap.create(dir,name->{if(name.equals("experimental-domains.txt"))throw new IOException("must not reseed");return source.open(name);},()->expiry-1000);
+        restarted.replaceBase(Set.of("ads.example"),Set.of(allowed),false,()->{});
+        ok(restarted.current().protection==SecurityRulePublication.Protection.ACTIVE);
+        ok(restarted.current().blocked(blocked));
+        var expired=ExperimentalFeedBootstrap.create(dir,source,()->expiry);
+        expired.replaceBase(Set.of("ads.example"),Set.of(),false,()->{});
+        ok(expired.current().manifest==null&&expired.current().blocked("ads.example")&&!expired.current().blocked(blocked));
+        Path other=Files.createTempDirectory("pepouz-exp-bad");
+        var bad=ExperimentalFeedBootstrap.create(other,name->{if(name.equals("experimental-domains.txt"))return new ByteArrayInputStream(new byte[]{1});return source.open(name);},()->expiry-1000);
+        bad.replaceBase(Set.of("ads.example"),Set.of(),false,()->{});
+        ok(bad.current().manifest==null&&bad.current().blocked("ads.example"));
+        ok(!Files.exists(other.resolve("security-feed.bin")));
+        System.out.println("ExperimentalFeedBootstrap: "+checks+" checks passed");
+    }
+}

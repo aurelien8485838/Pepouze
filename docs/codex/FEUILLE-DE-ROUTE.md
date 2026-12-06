@@ -371,3 +371,7 @@ Lot 20d3 — confidentialité des exports : copie défensive bornée, test de mu
 21f6b — annulation coopérative du candidat de cyberprotection ; [audit](AUDIT-21F6B.md). Prochain 21f6c : mesure et réduction du surcoût de reconstruction, puis 21f7. Recette physique ouverte ; patch global différé.
 
 21f8 — signature liée à l’empreinte revue, [audit](AUDIT-21F8.md). Préqualification/signature ciblées réussies. Liste réelle et recette physique ouvertes ; activation et publication verrouillées.
+
+21f17 — garde-fou obligatoire avant signature, contrôle PSL et racines protégées ; un refus sur la liste réelle, sans activation. [Audit](AUDIT-21F17.md). Prochain : revue du refus et qualification du référentiel.
+
+21f18 — support du texte officiel PSL, garde-fou des ancêtres renforcé ; 7 tests ciblés réussis. [Audit](AUDIT-21F18.md). Prochain : obtenir et qualifier la PSL officielle complète. Aucun changement Android, activation/publication verrouillées.

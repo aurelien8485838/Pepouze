@@ -12,7 +12,7 @@ LABEL = re.compile(rb'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z')
 TLD = re.compile(rb'[a-z][a-z0-9-]*\Z')
 
 
-def inspect(path):
+def inspect(path, suffix_guard=None):
     with Path(path).open('rb') as stream:
         data = stream.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
@@ -31,6 +31,8 @@ def inspect(path):
         labels = domain.split(b'.')
         if domain == b'localhost.localdomain' or len(domain) > 253 or len(labels) < 2 or not all(LABEL.fullmatch(x) for x in labels) or not TLD.fullmatch(labels[-1]):
             raise ValueError('invalid domain')
+        if suffix_guard is not None and suffix_guard(domain.decode("ascii")):
+            raise ValueError("potentially overbroad domain")
         domains.add(domain)
         count += 1
         if len(domains) > MAX_DOMAINS:
