@@ -434,7 +434,7 @@ class UiPolicy(unittest.TestCase):
         self.assertLess(s.index('if(!resumed)return'),s.index('startActivity('))
     def test_release_and_resources(self):
         workflow=(ROOT/'.github/workflows/android.yml').read_text()
-        self.assertIn('codex/preparation-1.8.0',workflow)
+        self.assertIn('branches: [codex/experimental-dns-21f23]',workflow)
         self.assertIn('python3 scripts/test-ui-policy.py',workflow)
         self.assertIn('if: ${{ false }}',workflow)
         strings={x.get('name'):x.text for x in ET.parse(RES/'values/strings.xml').getroot()}

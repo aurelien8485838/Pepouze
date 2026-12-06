@@ -42,7 +42,8 @@ class Pins(unittest.TestCase):
     def test_workflow_guard(self):
         s=(ROOT.parent/'.github/workflows/android.yml').read_text()
         self.assertLess(s.index('run: python3 scripts/check-maven-pins.py'),s.index('run: python3 scripts/audit-maven.py'))
-        self.assertIn('codex/preparation-1.9.2',s)
+        self.assertIn('branches: [codex/experimental-dns-21f23]',s)
+        self.assertIn("if: github.ref == 'refs/heads/codex/experimental-dns-21f23'",s)
         self.assertIn('if: ${{ false }}',s)
         self.assertNotIn('continue-on-error',s)
 

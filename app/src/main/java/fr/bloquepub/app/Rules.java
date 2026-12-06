@@ -6,8 +6,9 @@ import java.util.*;
 
 final class Rules {
     static final String URL="https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt";
-    // No production trust anchor or provider is configured. Historical filtering remains active.
-    private static final RuleRuntime runtime=new RuleRuntime();
+    // Isolated offline candidate; never use this build for distribution.
+    private static volatile RuleRuntime runtime=new RuleRuntime();
+    private static boolean experimentalInitialized;
     static SecurityRulePublication.State current(){return runtime.current();}
     private static final ExceptionInput.Revision exceptionRevision=new ExceptionInput.Revision();
     static Object saveExceptions(Context c,String raw){
@@ -46,7 +47,10 @@ final class Rules {
             }
         }
         Prepared merged=build(c,downloaded);
-        runtime.replaceBase(merged.rules.deny,merged.rules.allow,downloaded!=null,()->{});
+        RuleRuntime next=experimentalInitialized?runtime:ExperimentalFeedBootstrap.create(
+                new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis);
+        next.replaceBase(merged.rules.deny,merged.rules.allow,downloaded!=null,()->{});
+        runtime=next;experimentalInitialized=true;
         exceptionRevision.published(merged.revision);
     }
     private static final Object REFRESH_LOCK=new Object();

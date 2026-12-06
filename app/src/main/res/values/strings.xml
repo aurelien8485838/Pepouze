@@ -216,4 +216,5 @@
     <string name="ui_domain_keep_editing">Continuer la modification</string>
     <string name="ui_domain_discard">Abandonner</string>
     <string name="ui_domain_restore_conflict">La liste a changé. Rouvrez les sites autorisés.</string>
+    <string name="experimental_app_name">Pépouz\' — Test DNS</string>
 </resources>
