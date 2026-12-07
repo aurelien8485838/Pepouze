@@ -10,16 +10,7 @@ import android.widget.Toast;
 
 /** Shared, user-triggered diagnostics; not an independently launchable component. */
 abstract class SecurityDiagnosticActivity extends Activity {
-    @Override protected void attachBaseContext(Context base){
-        super.attachBaseContext(base);
-        AppearanceMode mode=AppearancePreferences.read(base);
-        if(mode!=AppearanceMode.SYSTEM){
-            // Override night mode only, before Activity resources/theme are accessed.
-            android.content.res.Configuration override=new android.content.res.Configuration();
-            override.uiMode=mode.uiMode(base.getResources().getConfiguration().uiMode);
-            applyOverrideConfiguration(override);
-        }
-    }
+    // Both activities inherit system night mode; legacy appearance preferences are ignored.
     private boolean securityResumed;
     private long permissionsRequest;
     private static final AuditCampaign PERMISSIONS_SCAN=new AuditCampaign();

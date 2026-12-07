@@ -17,6 +17,14 @@ public final class AuditCancellationTest {
         for(int i=0;i<3;i++){try{p.resolve(q);throw new AssertionError();}catch(IOException e){ok(true);}}
         clock.set(5000);cancelled=false;try{p.resolve(q);}catch(IOException e){cancelled=true;}finally{Thread.interrupted();}
         ok(cancelled);ok(!p.isHealthy());ok(p.resolve(q)!=null);ok(probes.get()==5);ok(p.isHealthy());
+        AtomicInteger explicitCalls=new AtomicInteger();
+        Resolver explicit=new Resolver(x->{if(explicitCalls.incrementAndGet()<=4)throw new InterruptedIOException();return NetworkTest.answer(x,10);},()->0L);
+        for(int i=0;i<4;i++){try{explicit.resolve(q);throw new AssertionError();}catch(InterruptedIOException e){ok(true);}ok(explicit.isHealthy());}
+        ok(explicit.resolve(q)!=null);ok(explicitCalls.get()==5);
+        AtomicInteger timeoutCalls=new AtomicInteger();
+        Resolver timeout=new Resolver(x->{timeoutCalls.incrementAndGet();throw new java.net.SocketTimeoutException();},()->0L);
+        for(int i=0;i<4;i++){try{timeout.resolve(q);throw new AssertionError();}catch(IOException e){ok(true);}}
+        ok(!timeout.isHealthy());ok(timeoutCalls.get()==3);
         System.out.println("Audit cancellation: "+checks+" assertions OK");
     }
 }

@@ -35,7 +35,7 @@ public final class SecurityRulePublicationTest {
             c.publishCurrent(gate,first);
             SecurityRulePublication.State initial = gate.current();
             ok(initial.index.blocked("malware.example")); ok(initial.index.blocked("ads.example"));
-            ok(!initial.index.blocked("allow.example")); ok(!initial.index.blocked("obsolete.example"));
+            ok(initial.index.blocked("allow.example")); ok(!initial.index.blocked("obsolete.example"));
             ok(initial.manifest.sequence()==1); ok(initial.manifest.expires()==200);
             // Legacy candidates are not tied to an installed baseline.
             reject(()->gate.publish(first,c.recoverCandidate(),now.get())); ok(gate.current()==initial);
@@ -48,7 +48,7 @@ public final class SecurityRulePublicationTest {
             ok(gate.current().manifest==null); ok(!gate.current().index.blocked("ads.example"));
             reject(()->c.publishCurrent(gate,first));
             c.publishCurrent(gate,second);
-            ok(!gate.current().index.blocked("malware.example")); ok(gate.current().index.blocked("allow.example"));
+            ok(gate.current().index.blocked("malware.example")); ok(gate.current().index.blocked("allow.example"));
             ok(gate.current().index.blocked("newads.example")); ok(!gate.current().index.blocked("obsolete.example"));
             SecurityRulePublication other = new SecurityRulePublication("synthetic","https://feed.example/list",k.getPublic());
             other.installBase(other.beginBaseChange(),Set.of(),Set.of());
@@ -93,7 +93,7 @@ public final class SecurityRulePublicationTest {
             newer.installProtectedBase(gate,protectedInputs);
             ok(gate.current().manifest.sequence()==2);
             ok(gate.current().index.blocked("freshads.example"));
-            ok(!gate.current().index.blocked("updated.example"));
+            ok(gate.current().index.blocked("updated.example"));
             reject(()->newer.installProtectedBase(gate,protectedInputs));
             SecurityRulePublication.Inputs expiryInputs = gate.prepareBase(gate.beginBaseChange(),
                     Set.of("freshads.example"),Set.of());

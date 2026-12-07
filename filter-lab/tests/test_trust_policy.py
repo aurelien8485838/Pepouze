@@ -1,0 +1,87 @@
+import copy
+import pathlib
+import subprocess
+import tempfile
+import unittest
+import trust_policy as t
+import recovery as rec
+
+NOW=1796659200000
+
+class TrustPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp=tempfile.TemporaryDirectory(); cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root=pathlib.Path(cls.tmp.name); cls.keys={}; cls.private={}
+        for name in ('root','security','advertising','replacement'):
+            private=cls.root/(name+'.key'); public=cls.root/(name+'.pub')
+            subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(private)],check=True,capture_output=True)
+            subprocess.run(['openssl','pkey','-in',str(private),'-pubout','-out',str(public)],check=True,capture_output=True)
+            cls.keys[name]=public.read_bytes(); cls.private[name]=private
+        cls.psl=cls.root/'psl'; cls.psl.write_text('// ===BEGIN ICANN DOMAINS===\ncom\norg\nnet\n*.ck\n// ===END ICANN DOMAINS===\n// ===BEGIN PRIVATE DOMAINS===\nexample.com\n// ===END PRIVATE DOMAINS===\n')
+        cls.ph=t.digest(cls.psl.read_bytes()); cls.body=b'bad.test\n'
+    def setUp(self):
+        self.p={'schema':'pepouz.filterlab.trust.rehearsal.v1','epoch':1,'issued_ms':NOW-1000,'expires_ms':NOW+3600000,'previous_sha256':None,'families':{},'revoked':[]}
+        for f in rec.FAMILIES: self.p['families'][f]=self.entry(f,0)
+        self.family_keys={f:self.keys[f] for f in rec.FAMILIES}
+    def entry(self,name,floor):
+        key=self.keys[name]; pin=t.digest(key)
+        return {'key_sha256':pin,'modulus_id':t.identity(key,pin)[0],'floor':floor,'source':'rehearsal-only'}
+    def sign(self,doc,name='root'):
+        return subprocess.run(['openssl','dgst','-sha256','-sign',str(self.private[name])],input=doc,check=True,capture_output=True).stdout
+    def check(self,p=None,keys=None,checkpoint=None,signature=None,now=NOW):
+        p=self.p if p is None else p; doc=t.canonical(p)
+        return t.verify(doc,self.sign(doc) if signature is None else signature,self.keys['root'],t.digest(self.keys['root']),checkpoint or (p['epoch'],t.digest(doc)),keys or self.family_keys,now)
+    def next(self):
+        p=copy.deepcopy(self.p); p['epoch']=2; p['previous_sha256']=t.digest(t.canonical(self.p)); p['issued_ms']=NOW; return p
+    def test_valid(self): self.assertEqual(self.check(),self.p)
+    def test_bad_signature(self):
+        with self.assertRaises(ValueError): self.check(signature=b'x')
+    def test_old_checkpoint(self):
+        with self.assertRaises(ValueError): self.check(self.next(),checkpoint=(1,t.digest(t.canonical(self.p))))
+    def test_expired(self):
+        with self.assertRaises(ValueError): self.check(now=self.p['expires_ms'])
+    def test_same_modulus(self):
+        self.p['families']['security']=self.entry('advertising',0); self.family_keys['security']=self.keys['advertising']
+        with self.assertRaises(ValueError): self.check()
+    def test_root_as_feed(self):
+        self.p['families']['security']=self.entry('root',0); self.family_keys['security']=self.keys['root']
+        with self.assertRaises(ValueError): self.check()
+    def test_revoked(self):
+        self.p['revoked']=[self.p['families']['security']['modulus_id']]
+        with self.assertRaises(ValueError): self.check()
+    def test_rotation(self):
+        p=self.next(); p['families']['security']=self.entry('replacement',3); p['revoked']=[self.p['families']['security']['modulus_id']]; keys=dict(self.family_keys,security=self.keys['replacement'])
+        self.assertTrue(t.transition(self.check(),self.check(p,keys)))
+        with self.assertRaises(ValueError): self.check(p)
+    def test_rotation_without_revocation(self):
+        p=self.next(); p['families']['security']=self.entry('replacement',0)
+        with self.assertRaises(ValueError): t.transition(self.check(),self.check(p,dict(self.family_keys,security=self.keys['replacement'])))
+    def test_floor_decrease(self):
+        self.p['families']['security']['floor']=8; p=self.next(); p['families']['security']['floor']=7
+        with self.assertRaises(ValueError): t.transition(self.check(),self.check(p))
+    def test_revocation_removal(self):
+        self.p['revoked']=['a'*64]; p=self.next(); p['revoked']=[]
+        with self.assertRaises(ValueError): t.transition(self.check(),self.check(p))
+    def test_source_substitution(self):
+        p=self.next(); p['families']['security']['source']='different'
+        with self.assertRaises(ValueError): t.transition(self.check(),self.check(p))
+    def test_wrong_predecessor(self):
+        p=self.next(); p['previous_sha256']='a'*64
+        with self.assertRaises(ValueError): t.transition(self.check(),self.check(p))
+    def test_retention_recovery_with_rotation(self):
+        def pair(seq,name):
+            c=f'pepouze.security-feed.v1\nrehearsal-only\n{seq}\n{NOW+3600000}\n{len(self.body)}\n{t.digest(self.body)}\n'.encode()
+            return c+self.sign(c,name).hex().encode()+b'\n',self.body
+        def apply(op,p,keys,pair=None):
+            doc=t.canonical(p)
+            return t.apply(op,db,'security',doc,self.sign(doc),self.keys['root'],t.digest(self.keys['root']),(p['epoch'],t.digest(doc)),keys,dict.fromkeys(rec.FAMILIES,t.digest(self.body)),self.psl,self.ph,NOW,pair)
+        db=rec.connect(':memory:'); self.addCleanup(db.close)
+        apply('retain',self.p,self.family_keys,pair(1,'security'))
+        p=self.next(); p['families']['security']=self.entry('replacement',1); p['revoked']=[self.p['families']['security']['modulus_id']]; keys=dict(self.family_keys,security=self.keys['replacement'])
+        self.assertTrue(t.transition(self.check(),self.check(p,keys)))
+        with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('recover',p,keys)
+        with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('retain',p,keys,pair(2,'security'))
+        with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('retain',p,keys,pair(1,'replacement'))
+        apply('retain',p,keys,pair(2,'replacement'))
+        self.assertEqual(apply('recover',p,keys)['families']['security']['sequence'],2)

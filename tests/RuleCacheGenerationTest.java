@@ -17,7 +17,7 @@ public final class RuleCacheGenerationTest {
         final Object token=new Object(); final boolean deny;
         View(boolean deny){this.deny=deny;}
         public Object generation(){return token;}
-        public boolean blocked(String name){return deny;}
+        public FilterIndex.Decision decision(String name){return deny?FilterIndex.Decision.SECURITY:FilterIndex.Decision.ALLOW;}
     }
     private static void retry(DnsPolicyCall call)throws IOException {
         try{call.run();throw new AssertionError("Expected obsolete decision");}
@@ -105,6 +105,24 @@ public final class RuleCacheGenerationTest {
         try{DnsPolicy.resolve(q,n->false,allowed,new NetworkDiagnostics(),0,now::get);throw new AssertionError();}
         catch(Resolver.RulesChangedException expected){ok(true);}
         boundPolicy(q,now);
+        // A public allowlist must not bypass a newly published authenticated security layer.
+        // Synthetic index only: actual signature/expiry are covered by coordinator/runtime tests.
+        byte[] overlap=SelfTest.query("overlap.example",1);
+        FilterIndex allowedAd=new FilterIndex(Set.of("overlap.example"),Set.of("overlap.example"));
+        FilterIndex securityDeny=FilterIndex.withSecurity(allowedAd,Set.of("overlap.example"),Set.of());
+        FilterIndex securityException=FilterIndex.withSecurity(allowedAd,Set.of("overlap.example"),Set.of("overlap.example"));
+        for(int ch=0;ch<4;ch++){
+            AtomicReference<SecurityRulePublication.State> live=new AtomicReference<>(SecurityRulePublication.State.plain(allowedAd,true,false));
+            AtomicInteger requests=new AtomicInteger();
+            NetworkDiagnostics stats=new NetworkDiagnostics();
+            Resolver r2=new Resolver(x->{requests.incrementAndGet();return NetworkTest.answer(x,30);},now::get,()->live.get().generation());
+            ok((DnsPolicy.resolveCurrent(overlap,live::get,r2,stats,ch,now::get)[3]&15)==0);ok(requests.get()==1);
+            live.set(SecurityRulePublication.State.plain(securityDeny,true,false));
+            ok((DnsPolicy.resolveCurrent(overlap,live::get,r2,stats,ch,now::get)[3]&15)==3);ok(requests.get()==1);
+            live.set(SecurityRulePublication.State.plain(securityException,true,false));
+            ok((DnsPolicy.resolveCurrent(overlap,live::get,r2,stats,ch,now::get)[3]&15)==0);ok(requests.get()==2);
+            ok(stats.snapshot().rows[ch][1]==1);
+        }
         System.out.println("Rule cache generations: "+checks+" assertions OK");
     }
 }

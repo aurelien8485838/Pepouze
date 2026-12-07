@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Deterministic offline candidate production; never authorizes signing."""
+import argparse
+import csv
+import io
+import json
+from pathlib import Path
+import sqlite3
+import zipfile
+import confidence as c
+import quality as q
+import registry as r
+
+
+def selection_bytes(keys, scoped):
+    return (('domain,category,scope\n' if scoped else 'domain,category\n')+
+            ''.join(f'{n},{cat}'+(',exact' if scoped else '')+'\n' for n,cat in sorted(keys))).encode()
+
+
+def produce(db, family, selection, validation, development, policy, psl, psl_hash, at, previous=None):
+    """Reassess explicit selection against a consistent private database snapshot."""
+    r.stamp(at)
+    limit=q.Q.limit_for_family(family)
+    if len(selection)>q.Q.MAX_BYTES: raise ValueError('selection byte limit')
+    reader=csv.reader(io.StringIO(selection.decode('utf-8'),newline=''),strict=True)
+    header=next(reader,None)
+    scoped=header==['domain','category','scope']
+    if header!=['domain','category'] and not (scoped and family=='advertising'): raise ValueError('invalid selection header')
+    keys=set()
+    for row in reader:
+        if len(row)!=(3 if scoped else 2) or (scoped and row[2]!='exact'): raise ValueError('invalid selection row')
+        name=c.domain(row[0]); c.category_check(family,row[1]); keys.add((name,row[1]))
+        if len(keys)>limit*len(r.FAMILIES[family]): raise ValueError('selection limit')
+    names=sorted({name for name,_ in keys})
+    if not names or len(names)>limit: raise ValueError('domain capacity or empty selection')
+    body=(q.SCOPED_HEADER+b''.join(b'e:'+n.encode('ascii')+b'\n' for n in names) if scoped else ('\n'.join(names)+'\n').encode('ascii'))
+    q.parse_candidate(family,body)
+    snapshot=sqlite3.connect(':memory:',isolation_level=None); snapshot.row_factory=sqlite3.Row
+    try:
+        db.backup(snapshot)
+        decisions=[c.assess(snapshot,name,family,cat,at) for name,cat in sorted(keys)]
+    finally: snapshot.close()
+    rejected=[{'domain':x['domain'],'category':x['category'],'level':x['level']} for x in decisions if x['level']!='C3']
+    report=q.evaluate(family,body,validation,development,policy,psl,psl_hash,at,previous)
+    ready=not rejected and report['quality_candidate'] is True
+    evidence=(r.canonical(decisions)+'\n').encode(); quality=(r.canonical(report)+'\n').encode()
+    manifest=dict(schema='pepouz.filterlab.production.candidate.v1',family=family,as_of=at,domains=len(names),
+        body_sha256=r.digest(body),body_bytes=len(body),evidence_sha256=r.digest(evidence),quality_sha256=r.digest(quality),
+        selection_sha256=r.digest(selection_bytes(keys,scoped)),
+        rejected=rejected,quality_candidate=report['quality_candidate'],candidate_ready=ready,
+        admissible=False,approval='not_granted',signature='forbidden',publication='forbidden')
+    files={'manifest.json':(r.canonical(manifest)+'\n').encode(),'evidence.json':evidence,'quality.json':quality}
+    if ready: files['candidate.txt']=body
+    out=io.BytesIO()
+    with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_STORED) as z:
+        for name,data in sorted(files.items()):
+            info=zipfile.ZipInfo(name); info.create_system=3; info.external_attr=0o600<<16; z.writestr(info,data)
+    return manifest,out.getvalue()
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__); p.add_argument('family',choices=q.LIMITS); p.add_argument('--db',type=Path,required=True); p.add_argument('--output',type=Path,required=True)
+    for n in ('selection','validation','development','policy','psl','previous'):
+        p.add_argument('--'+n,type=Path,required=n!='previous'); p.add_argument('--'+n+'-sha256',required=n!='previous')
+    a=p.parse_args()
+    try:
+        if not a.db.is_file() or bool(a.previous)!=bool(a.previous_sha256): raise ValueError('missing input')
+        def unique(pairs):
+            d={}
+            for k,v in pairs:
+                if k in d: raise ValueError('duplicate key')
+                d[k]=v
+            return d
+        data={n:q.checked(getattr(a,n),getattr(a,n+'_sha256'),limit) for n,limit in [('selection',q.Q.MAX_BYTES),('validation',64*1024*1024),('development',64*1024*1024),('policy',65536)]}
+        db=sqlite3.connect(a.db.resolve().as_uri()+'?mode=ro',uri=True)
+        try: manifest,bundle=produce(db,a.family,data['selection'],data['validation'],data['development'],json.loads(data['policy'],object_pairs_hook=unique),a.psl,a.psl_sha256,r.now_stamp(),q.checked(a.previous,a.previous_sha256,q.Q.MAX_BYTES) if a.previous else None)
+        finally: db.close()
+        with a.output.open('xb') as f: f.write(bundle)
+    except (ValueError,OSError,TypeError,KeyError,csv.Error,sqlite3.Error,RecursionError): p.exit(2,'Production refused; no approval granted.\n')
+    print(r.canonical(manifest)); return 0 if manifest['candidate_ready'] else 1
+
+if __name__=='__main__': raise SystemExit(main())

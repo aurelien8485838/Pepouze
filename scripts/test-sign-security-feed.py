@@ -43,6 +43,14 @@ class SigningTest(unittest.TestCase):
                             *(str(src/(n+'.java')) for n in names),str(root/'tests/SecuritySigningInterop.java')],check=True,timeout=60)
             subprocess.run(['java','-cp',str(classes),'fr.bloquepub.app.SecuritySigningInterop',
                             str(der),str(manifest),str(feed)],check=True,timeout=60)
+            advertising = signer.sign(feed,key,'synthetic',2,200,100,approved,psl,digest,'advertising')
+            self.assertTrue(advertising.startswith(b'pepouze.advertising-feed.v1\n'))
+            self.assertNotEqual(wire,advertising)
+            manifest.write_bytes(advertising)
+            subprocess.run(['java','-cp',str(classes),'fr.bloquepub.app.SecuritySigningInterop',
+                            str(der),str(manifest),str(feed),'ADVERTISING'],check=True,timeout=60)
+            with self.assertRaises(ValueError):
+                signer.sign(feed,key,'synthetic',2,200,100,approved,psl,digest,'unknown')
             for source,seq,expiry in [('bad source',2,200),('synthetic',0,200),('synthetic',2,100),('synthetic',2,604800101),('synthetic',2**63,200)]:
                 with self.assertRaises(ValueError): signer.sign(feed,key,source,seq,expiry,100,approved,psl,digest)
             feed.write_bytes(b'*\n')
@@ -67,6 +75,16 @@ class SigningTest(unittest.TestCase):
             r = subprocess.run(['python3',str(pathlib.Path(signer.__file__)), '--feed',str(feed), '--psl',str(psl),'--psl-sha256',digest, '--key',str(key), '--source','synthetic','--sequence','2','--expires-ms','200','--output',str(output)],capture_output=True)
             self.assertEqual(r.returncode,2)
             self.assertFalse(output.exists())
+
+    def test_family_size_gate_before_key_access(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d); feed=p/'feed'; psl,digest=reference(p)
+            with patch.object(signer.subprocess,'run') as openssl:
+                for family,cap in [('security',150000),('advertising',100000)]:
+                    feed.write_bytes(b''.join(f'd{i}.test\n'.encode() for i in range(cap+1)))
+                    with self.subTest(family=family), self.assertRaisesRegex(ValueError,'domain limit'):
+                        signer.sign(feed,p/'absent','synthetic',2,200,100,hashlib.sha256(feed.read_bytes()).hexdigest(),psl,digest,family)
+                openssl.assert_not_called()
 
     def test_suffix_gate(self):
         with tempfile.TemporaryDirectory() as d:

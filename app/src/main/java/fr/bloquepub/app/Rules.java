@@ -9,6 +9,51 @@ final class Rules {
     // Isolated offline candidate; never use this build for distribution.
     private static volatile RuleRuntime runtime=new RuleRuntime();
     private static boolean experimentalInitialized;
+    // Only successful full publications advance this process-local proof. Saturate rather
+    // than wrap: at exhaustion recovery messages remain conservatively unconfirmed.
+    private static volatile long completedPublication;
+    // Odd while a synchronized writer changes preferences or rules. Readers never wait on
+    // this sequence; equality plus even parity detects overlap, including a complete write.
+    private static volatile long choiceEpoch;
+    private static void publicationCompleted(){if(completedPublication<Long.MAX_VALUE)completedPublication++;}
+    static final class ChoiceView {
+        final SecurityRulePublication.State actual;
+        final boolean securityRequested,advertisingRequested;
+        final long completedPublication;
+        final boolean stable;
+        ChoiceView(SecurityRulePublication.State actual,boolean securityRequested,boolean advertisingRequested,long completedPublication,boolean stable){
+            this.actual=actual;this.securityRequested=securityRequested;this.advertisingRequested=advertisingRequested;
+            this.completedPublication=completedPublication;this.stable=stable;
+        }
+        boolean available(){return actual.loaded&&actual.protection!=SecurityRulePublication.Protection.NOT_CONFIGURED;}
+        // This is the configured choice, not proof that a fresh security list is active.
+        boolean securityConfigured(){return actual.protection!=SecurityRulePublication.Protection.DISABLED;}
+        boolean securityMismatch(){return stable&&available()&&securityRequested!=securityConfigured();}
+        boolean advertisingMismatch(){return stable&&available()&&advertisingRequested!=actual.advertisingEnabled;}
+        /** Full text report/ZIP only: current observation, not historical campaign results. */
+        String reportText(boolean tunnelReady){
+            StringBuilder b=new StringBuilder("ÉTAT DES FILTRES À LA PRÉPARATION DU RAPPORT (observations successives)\n");
+            b.append("Choix demandé — cyberprotection : ").append(securityRequested?"activée":"désactivée").append('\n');
+            b.append("Choix demandé — filtre publicitaire : ").append(advertisingRequested?"activé":"désactivé").append('\n');
+            b.append("Cyberprotection DNS (index) : ").append(actual.loaded?actual.protectionText():"non chargé").append('\n');
+            b.append("Filtrage publicitaire (index) : ").append(!actual.loaded?"non chargé":actual.advertisingProtection.description()).append('\n');
+            b.append("Cyberprotection (état observé) : ").append(actual.loaded?actual.homeProtectionText(tunnelReady):"Non chargée.").append('\n');
+            b.append("Filtre publicitaire (état observé) : ").append(!actual.loaded?"Non chargé.":!actual.advertisingEnabled?"Désactivé.":!actual.advertisingActive()?"Indisponible.":tunnelReady?"Actif selon l’état du tunnel.":"Configuré. Activité non confirmée.").append('\n');
+            b.append("Concordance des choix (configuration) : ").append(!stable?"non évaluée : modification en cours ou observation transitoire":!available()?"non évaluée":securityMismatch()||advertisingMismatch()?"écart détecté":"choix pris en compte").append('\n');
+            if(stable&&available())b.append("Écart cyberprotection : ").append(securityMismatch()?"oui":"non").append(" | écart publicitaire : ").append(advertisingMismatch()?"oui":"non").append('\n');
+            b.append("Une configuration ou un index chargé ne prouve pas le passage effectif du trafic dans le tunnel.\n");
+            return b.toString();
+        }
+    }
+    /** Observation for UI/report only; never take the Rules writer lock.
+     * If a writer overlaps sampling, do not assert agreement or use a recovery proof. */
+    static ChoiceView choiceView(Context c){
+        long epoch=choiceEpoch, publication=completedPublication;
+        SecurityRulePublication.State actual=current();
+        boolean security=securityRequested(c), advertising=advertisingRequested(c);
+        boolean stable=(epoch&1L)==0&&epoch==choiceEpoch;
+        return new ChoiceView(actual,security,advertising,stable?publication:-1,stable);
+    }
     static SecurityRulePublication.State current(){return runtime.current();}
     private static final ExceptionInput.Revision exceptionRevision=new ExceptionInput.Revision();
     static Object saveExceptions(Context c,String raw){
@@ -20,13 +65,61 @@ final class Rules {
     static boolean exceptionsPending(){return exceptionRevision.pending();}
     static boolean isCurrentExceptionEdit(Object edit){return exceptionRevision.isCurrent(edit);}
     static Object currentExceptionEdit(){return exceptionRevision.current();}
+    private static final String SECURITY_EXCEPTIONS="security_exceptions";
+    private static volatile String confirmedSecurityExceptions;
+    private static final Object preferenceReadLock=new Object();
+    private static volatile boolean securityExceptionsPending,securityExceptionsWriteFailed;
+    static String securityExceptionsRequested(Context c){
+        String confirmed=confirmedSecurityExceptions;
+        if(confirmed!=null)return confirmed;
+        synchronized(preferenceReadLock){
+            if(confirmedSecurityExceptions==null){
+                String legacy="!";
+                try{String stored=c.getSharedPreferences("bp",0).getString(SECURITY_EXCEPTIONS,"");if(stored!=null)legacy=stored;}
+                catch(ClassCastException corrupt){}
+                confirmedSecurityExceptions=protectionFile(c,SECURITY_EXCEPTIONS).read(legacy,"!");
+            }
+            return confirmedSecurityExceptions;
+        }
+    }
+    static boolean securityExceptionsPending(){return securityExceptionsPending;}
+    static boolean securityExceptionsWriteFailed(){return securityExceptionsWriteFailed;}
+    /** Invalid saved input grants no exceptions. Never merge with advertising exceptions. */
+    static Set<String> securityExceptionSet(String raw){
+        if(ExceptionInput.validate(raw)!=ExceptionInput.Result.OK)return Collections.emptySet();
+        Set<String> result=new HashSet<>();
+        for(String token:raw.split("[\\s,;]+"))if(!token.isEmpty())result.add(RuleParser.domain(token));
+        return result;
+    }
+    /** Worker only; a stale editor cannot replace another confirmed choice. A failed
+     * atomic write leaves the last confirmed value unchanged. */
+    static synchronized void setSecurityExceptions(Context c,String expected,String raw)throws IOException{
+        RuleParser.checkInterrupted();
+        if(ExceptionInput.validate(raw)!=ExceptionInput.Result.OK)throw new IOException("Invalid security exceptions");
+        String previous=securityExceptionsRequested(c);
+        if(!previous.equals(expected))throw new IOException("Stale security exception edit");
+        confirmedSecurityExceptions=previous;
+        try{
+            saveProtectionPreference(c,SECURITY_EXCEPTIONS,previous,raw);
+        }catch(IOException|RuntimeException failure){
+            securityExceptionsWriteFailed=true;
+            throw failure;
+        }
+        confirmedSecurityExceptions=raw;securityExceptionsWriteFailed=false;securityExceptionsPending=true;
+        // A confirmed change must be applied through the same full publication path as refresh.
+        load(c);
+    }
     private static final class Prepared {
         final RuleParser.Parsed rules;
         final Object revision;
-        Prepared(RuleParser.Parsed rules,Object revision){this.rules=rules;this.revision=revision;}
+        final Set<String> securityAllow;
+        Prepared(RuleParser.Parsed rules,Object revision,Set<String> securityAllow){this.rules=rules;this.revision=revision;this.securityAllow=securityAllow;}
     }
-    private static Prepared build(Context c,RuleParser.Parsed downloaded)throws IOException{
-        RuleParser.Parsed builtIn=RuleParser.parseBoth(c.getAssets().open("domains.txt"));
+    private static Prepared build(Context c,RuleParser.Parsed downloaded,boolean signed)throws IOException{
+        // In signed mode neither the legacy deny list nor its source-provided allow
+        // rules are trusted. Only explicit local user exceptions survive migration.
+        RuleParser.Parsed builtIn=signed?new RuleParser.Parsed(new HashSet<>(),new HashSet<>()):
+                RuleParser.parseBoth(c.getAssets().open("domains.txt"));
         final String user;final Object revision;
         synchronized(exceptionRevision){
             user=c.getSharedPreferences("bp",0).getString("exceptions","");
@@ -34,46 +127,193 @@ final class Rules {
         }
         RuleParser.Parsed merged=downloaded==null?builtIn:downloaded;
         merged.mergeRules(builtIn,user);
-        return new Prepared(merged,revision);
+        return new Prepared(merged,revision,securityExceptionSet(securityExceptionsRequested(c)));
     }
     static synchronized void load(Context c)throws IOException{
-        File f=new File(c.getFilesDir(),"rules.txt");AtomicFile store=new AtomicFile(f);
-        RuleParser.Parsed downloaded=null;
-        if(f.exists()||new File(f.getPath()+".bak").exists()){
-            try{downloaded=RuleParser.downloaded(store.openRead());}catch(InterruptedIOException cancelled){throw cancelled;}catch(IOException ignored){
-                RuleParser.checkInterrupted();
-                // Invalid/unreadable persisted filters: use built-in rules and user exceptions.
-                c.getSharedPreferences("bp",0).edit().remove("filters").putString("filter_status","Filtres locaux utilisés : liste enregistrée indisponible").apply();
+        choiceEpoch++;
+        try{
+            RuleRuntime next=runtimeForPublication(c);
+            boolean signed=next.usesSignedAdvertising();
+            File f=new File(c.getFilesDir(),"rules.txt");AtomicFile store=new AtomicFile(f);
+            RuleParser.Parsed downloaded=null;
+            if(!signed&&(f.exists()||new File(f.getPath()+".bak").exists())){
+                try{downloaded=RuleParser.downloaded(store.openRead());}catch(InterruptedIOException cancelled){throw cancelled;}catch(IOException ignored){
+                    RuleParser.checkInterrupted();
+                    // Invalid/unreadable persisted filters: use built-in rules and user exceptions.
+                    c.getSharedPreferences("bp",0).edit().remove("filters").putString("filter_status","Filtres locaux utilisés : liste enregistrée indisponible").apply();
+                }
             }
+            Prepared merged=build(c,downloaded,signed);
+            next.replaceBase(merged.rules.deny,merged.rules.allow,merged.securityAllow,downloaded!=null,()->{},securityRequested(c),advertisingRequested(c));
+            runtime=next;experimentalInitialized=true;
+            exceptionRevision.published(merged.revision);
+            securityExceptionsPending=false;
+            publicationCompleted();
+        }finally{choiceEpoch++;}
+    }
+    /** Caller holds Rules.class: first publication, including a scheduled refresh,
+     * must use the recorded choices rather than the ordinary placeholder runtime. */
+    private static RuleRuntime runtimeForPublication(Context c)throws IOException{
+        if(experimentalInitialized)return runtime;
+        // Only a reviewed build-time configuration can select the operational signed path.
+        // Configuration/anchor failures propagate; never fall back to the historical filter.
+        if(SignedFeedBootstrap.configured())return SignedFeedBootstrap.create(
+                new File(c.getFilesDir(),SignedFeedBootstrap.DIRECTORY).toPath(),name->c.getAssets().open(name),
+                System::currentTimeMillis,securityRequested(c),advertisingRequested(c),SignedFeedBootstrap.APPROVED);
+        return ExperimentalFeedBootstrap.create(
+                new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c));
+    }
+    private static final String SECURITY_CHOICE="experimental_security_enabled";
+    // Confirmed choices are cached independently of legacy preferences.
+    private static volatile Boolean confirmedSecurityChoice,confirmedAdvertisingChoice;
+    static boolean securityRequested(Context c){
+        Boolean confirmed=confirmedSecurityChoice;
+        if(confirmed!=null)return confirmed;
+        synchronized(preferenceReadLock){
+            if(confirmedSecurityChoice==null)confirmedSecurityChoice=readProtectionChoice(c,SECURITY_CHOICE);
+            return confirmedSecurityChoice;
         }
-        Prepared merged=build(c,downloaded);
-        RuleRuntime next=experimentalInitialized?runtime:ExperimentalFeedBootstrap.create(
-                new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis);
-        next.replaceBase(merged.rules.deny,merged.rules.allow,downloaded!=null,()->{});
-        runtime=next;experimentalInitialized=true;
-        exceptionRevision.published(merged.revision);
+    }
+    /** Worker-thread only. Persist a requested choice before applying it. Actual protection
+     * is always read from current(), never inferred from the preference. Failed transitions
+     * are reported; the requested choice is retried on a fresh process start.
+     * Before first publication, only the preference is recorded. */
+    static synchronized void setSecurityRequested(Context c,boolean enabled)throws IOException{
+        choiceEpoch++;
+        try{
+            RuleParser.checkInterrupted();
+            boolean previous=securityRequested(c);
+            confirmedSecurityChoice=previous;
+            saveProtectionPreference(c,SECURITY_CHOICE,Boolean.toString(previous),Boolean.toString(enabled));
+            confirmedSecurityChoice=enabled;
+            try{if(experimentalInitialized)runtime.setSecurityEnabled(enabled);}
+            catch(IOException|RuntimeException failure){throw new SecurityChoiceCommand.ApplicationFailure(completedPublication,failure);}
+        }finally{choiceEpoch++;}
+    }
+    private static final String ADVERTISING_CHOICE="experimental_advertising_enabled";
+    static boolean advertisingRequested(Context c){
+        Boolean confirmed=confirmedAdvertisingChoice;
+        if(confirmed!=null)return confirmed;
+        synchronized(preferenceReadLock){
+            if(confirmedAdvertisingChoice==null)confirmedAdvertisingChoice=readProtectionChoice(c,ADVERTISING_CHOICE);
+            return confirmedAdvertisingChoice;
+        }
+    }
+    /** Same worker-only persistence and serialization contract as security choice. */
+    static synchronized void setAdvertisingRequested(Context c,boolean enabled)throws IOException{
+        choiceEpoch++;
+        try{
+            RuleParser.checkInterrupted();
+            boolean previous=advertisingRequested(c);
+            confirmedAdvertisingChoice=previous;
+            saveProtectionPreference(c,ADVERTISING_CHOICE,Boolean.toString(previous),Boolean.toString(enabled));
+            confirmedAdvertisingChoice=enabled;
+            try{if(experimentalInitialized)runtime.setAdvertisingEnabled(enabled);}
+            catch(IOException|RuntimeException failure){throw new SecurityChoiceCommand.ApplicationFailure(completedPublication,failure);}
+        }finally{choiceEpoch++;}
+    }
+    private static ProtectionPreferenceFile protectionFile(Context c,String key){
+        return new ProtectionPreferenceFile(c.getNoBackupFilesDir().toPath().resolve("protection-"+key));
+    }
+    private static boolean readProtectionChoice(Context c,String key){
+        boolean legacy=true;
+        try{legacy=c.getSharedPreferences("bp",0).getBoolean(key,true);}catch(ClassCastException invalid){}
+        return !"false".equals(protectionFile(c,key).read(Boolean.toString(legacy),"true"));
+    }
+    private static void saveProtectionPreference(Context c,String key,String previous,String next)throws IOException{
+        android.content.SharedPreferences prefs=c.getSharedPreferences("bp",0);
+        ProtectionPreferenceFile file=protectionFile(c,key);
+        boolean saved=prefs.contains(key)?file.writeMigrating(previous,next,()->prefs.edit().remove(key).commit()):file.write(next);
+        if(!saved)throw new IOException("Protection preference not saved");
+    }
+    /** Worker-only cold-start gate. Never infer the configured mode from the placeholder.
+     * A failed load is retryable; no network selection occurs before it succeeds. */
+    private static synchronized RuleRuntime maintenanceRuntime(Context c)throws IOException{
+        RuleParser.checkInterrupted();
+        if(!experimentalInitialized)load(c);
+        RuleParser.checkInterrupted();
+        return runtime;
+    }
+    static boolean needsInitialFilterCheck(Context c){
+        android.content.SharedPreferences prefs=c.getSharedPreferences("bp",0);
+        if(!SignedFeedBootstrap.configured())return lastCheck(prefs,"filters")<=0;
+        return RefreshPlan.initialSignedDue(securityRequested(c),lastCheck(prefs,"signed_security_checked"),
+                advertisingRequested(c),lastCheck(prefs,"signed_advertising_checked"),System.currentTimeMillis());
+    }
+    private static long lastCheck(android.content.SharedPreferences prefs,String key){
+        try{return prefs.getLong(key,0);}catch(ClassCastException invalid){return 0;}
+    }
+    static boolean usesSignedAdvertising(Context c)throws IOException{
+        return maintenanceRuntime(c).usesSignedAdvertising();
+    }
+    /** Reuse the filter job for both signed families. No endpoint means no network.
+     * A failure of one family must not prevent the other, except actual cancellation.
+     * Success timestamps are independent local scheduling hints, never trust evidence. */
+    static boolean maintainSigned(Context c,boolean manual){
+        try{
+            RuleRuntime target=maintenanceRuntime(c);
+            return maintainSigned(c,target,manual,target::downloadConfiguredManifest,System::currentTimeMillis);
+        }catch(InterruptedIOException cancelled){Thread.currentThread().interrupt();return false;}
+        catch(IOException|RuntimeException unavailable){return false;}
+    }
+    static boolean maintainSigned(Context c,RuleRuntime target,boolean manual,RuleRuntime.ManifestDownload download,java.util.function.LongSupplier checkedAt){
+        boolean success=true;
+        for(SecurityFeedManifest.Family family:SecurityFeedManifest.Family.values()){
+            if(Thread.currentThread().isInterrupted())return false;
+            if(!target.hasRenewalEndpoint(family))continue;
+            boolean security=family==SecurityFeedManifest.Family.SECURITY;
+            String key=security?"signed_security_checked":"signed_advertising_checked";
+            try{
+                android.content.SharedPreferences prefs=c.getSharedPreferences("bp",0);
+                long last=lastCheck(prefs,key);
+                boolean requested=security?securityRequested(c):advertisingRequested(c);
+                RuleRuntime.SignedCheck result=target.maintainSigned(family,requested,manual,last,download);
+                RuleParser.checkInterrupted();
+                if(result==RuleRuntime.SignedCheck.VERIFIED){
+                    if(!prefs.edit().putLong(key,checkedAt.getAsLong()).commit())success=false;
+                }
+            }catch(InterruptedIOException interrupted){
+                // A socket timeout is a family failure; explicit cancellation stops the batch.
+                if(Thread.currentThread().isInterrupted()||!(interrupted instanceof java.net.SocketTimeoutException)){
+                    Thread.currentThread().interrupt();return false;
+                }
+                success=false;
+            }catch(IOException|RuntimeException failure){success=false;}
+        }
+        return success&&!Thread.currentThread().isInterrupted();
     }
     private static final Object REFRESH_LOCK=new Object();
     static void refresh(Context c)throws IOException{synchronized(REFRESH_LOCK){
+        if(usesSignedAdvertising(c))throw new IOException("Unsigned advertising download prohibited");
         // A private, bounded staging file replaces the full in-memory download.
         try(RuleStaging staged=new RuleStaging(c.getCacheDir())){
             Net.Budget budget=new Net.Budget(60000);
             javax.net.ssl.HttpsURLConnection con=Net.get(URL,false,budget);
             try{staged.receive(Net.body(con,budget,RuleParser.MAX_BYTES));}finally{con.disconnect();}
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-            synchronized(Rules.class){
-                // Serialize parsing/build with load(), but never hold this lock during HTTPS.
-                RuleParser.Parsed parsed=staged.parse();
-                Prepared merged=build(c,parsed);
-                runtime.replaceBase(merged.rules.deny,merged.rules.allow,true,()->{
-                    AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"rules.txt"));
-                    FileOutputStream o=file.startWrite();
-                    try{staged.copyTo(o);if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();file.finishWrite(o);}
-                    catch(IOException|RuntimeException e){file.failWrite(o);throw e;}
-                });
-                exceptionRevision.published(merged.revision);
-                c.getSharedPreferences("bp",0).edit().putLong("filters",System.currentTimeMillis()).apply();
-            }
+            publishRefresh(c,staged);
         }
     }}
+    /** Publish only an already staged, bounded input. Same writer lock as load and choices. */
+    static synchronized void publishRefresh(Context c,RuleStaging staged)throws IOException{
+        choiceEpoch++;
+        try{
+            // Serialize parsing/build with load(), but never hold this lock during HTTPS.
+            RuleRuntime next=runtimeForPublication(c);
+            if(next.usesSignedAdvertising())throw new IOException("Unsigned advertising publication prohibited");
+            RuleParser.Parsed parsed=staged.parse();
+            Prepared merged=build(c,parsed,false);
+            next.replaceBase(merged.rules.deny,merged.rules.allow,merged.securityAllow,true,()->{
+                AtomicFile file=new AtomicFile(new File(c.getFilesDir(),"rules.txt"));
+                FileOutputStream o=file.startWrite();
+                try{staged.copyTo(o);if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();file.finishWrite(o);}
+                catch(IOException|RuntimeException e){file.failWrite(o);throw e;}
+            },securityRequested(c),advertisingRequested(c));
+            runtime=next;experimentalInitialized=true;
+            exceptionRevision.published(merged.revision);
+            securityExceptionsPending=false;
+            c.getSharedPreferences("bp",0).edit().putLong("filters",System.currentTimeMillis()).apply();
+            publicationCompleted();
+        }finally{choiceEpoch++;}
+    }
 }

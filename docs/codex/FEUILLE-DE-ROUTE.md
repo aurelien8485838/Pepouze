@@ -1,4 +1,82 @@
+> Référentiel actif : [feuille de route intégrée V1.1](REFERENTIEL-V1.1/FEUILLE-DE-ROUTE-V1.1.md). Le contenu suivant est historique ; ses portes ne prévalent plus.
+
+> **Arbitrage ultérieur prioritaire :** [simplification du 7 décembre 2026](ARBITRAGE-PO-2026-12-07-SIMPLICITE.md). Les obligations de rapports de panne distants ci-dessous sont historiques ; les tests embarqués sont réservés aux versions de développement.
+
 # Feuille de route — candidate 1.9.6
+
+**21f75 : registre Filter Lab local candidat ; prochaine étape révisions des sources, preuves par règle, confiance C0–C3, qualité et corpus indépendants ; aucune admission ni clôture J1. Le référentiel intégré validé du dossier V1.0 prévaut.**
+
+**21f74 : première porte locale Filter Lab, 10 tests nouveaux + 8 historiques ; droits et sémantique non certifiés, aucun corpus admis. Voir FEUILLE-DE-ROUTE-FINALE-FILTER-LAB.md et AUDIT-21F74.md. J1 ouvert, P59/M37/E9/V7.**
+
+**21f73 : récupération candidate des pannes interprocessus avec reconfirmation explicite, fenêtre versionnée et consommation avant tentative ; 38 assertions nouvelles, 407 politique, 47 classification, 76 transport ; confidentialité 54 et branding 29. Pas de raccordement Android, pas de stockage durable de la fenêtre implémenté, pas de consentement automatique persistant. J1 ouvert, P59/M37/E9/V7.**
+
+
+**21f71 : acquisition externe 5/5 empreintes et tailles conformes ; H4 non exécuté (java_or_probe_missing). Convertisseur hosts explicite, 10 tests dont 10 080 décisions synthétiques historiques. AdAway + 22 règles intégrées : 6 548 domaines uniques avant compression, 4 060 après, 81 114 octets, zéro alerte PSL ; extension de la sémantique hosts exacte vers suffixes à valider, droits/provenance et couverture historique distante non qualifiés. AdGuard incompatible en l’état (955 lignes non prises en charge, 2 alertes PSL, 2 exceptions partielles, 199 611 candidats). Aucun corpus admis ni signé ; J1 ouvert, P59/M37/E9/V7. Aucun push ni publication.**
+
+**21f70** : plafond de distribution cyber 150 000 qualifié sur hôte (publicité 100 000, corps 4 Mio et runtime inchangés). 4 JVM code 0, 3 822 616 contrôles Java, corpus CERT 127 818 complet et publicité synthétique ; 53 tests outils, confidentialité 54, UI 105, CI 14, chaîne 9, branding 29. Source publicitaire indépendante non acquise ; pack externe H4/acquisition prêt, non testé Windows. Distant stable 9e0ab33e49e714443559ada06283daa04d117543 vérifié en lecture seule. P59/M37/E9/V7, J1 non clos. Voir AUDIT-21F70.md. Aucun push ni publication.
+
+
+**21f69** : benchmark reproductible des corpus réels, JVM 48/64/80 Mio, 3/3 processus code 0, index combiné 3 876 741 octets, reconstruction avec ancien index retenu. 8 alertes PSL HaGeZi maintenues ; plafond signature 100000 inchangé, qualification PSS Android non acquise. J1 ouvert. Voir AUDIT-21F69.md. Aucun push ni publication.
+
+
+**21f68** : acquisition 4/4 vérifiée, CERT hors plafond même compressé (106062), HaGeZi en-tête corrigé mais 8 alertes PSL ; 8 tests conversion réussis. Voir AUDIT-21F68.md. J1 ouvert.
+
+**21f67** : TLS privé 6/6, acquisition externe Windows préparée (non exécutée), accès CERT DNS échoué, distant GitHub 404. J1 ouvert, P59/M37/E9/V7. Voir AUDIT-21F67.md. Aucun push ni publication.
+
+**21f66** : contrôle conjoint hors ligne des deux paires signées, rejet du modulus RSA partagé, contrôle des octets revus et du PSL, empreintes DER. 7 tests nouveaux, signature/qualification historiques, confidentialité 54, UI 105, branding 29 réussis. Aucun corpus réel admis ; J1 ouvert, P59/M37/E9/V7. Voir AUDIT-21F66.md. Aucun push ni publication.
+
+## Plan prioritaire — cahier des charges maître V1.0 validé, 6 décembre 2026
+
+Référentiel [CAHIER-DES-CHARGES-V1.0.md](CAHIER-DES-CHARGES-V1.0.md) et registre [CONFORMITE-V1.0.tsv](CONFORMITE-V1.0.tsv). 112 décisions validées, complétées par l’[extension moteur hybride](EXTENSION-MOTEUR-HYBRIDE.md) approuvée le 6 décembre 2026. Quatre jalons, regroupement des correctifs et validations par résultat opérationnel. Ne pas multiplier les lots ni réintégrer des travaux historiques. Ne pas annoncer une clôture sur seule preuve statique ou CI stable.
+
+| Jalon | Travaux et porte de clôture |
+|---|---|
+| 1 — Mise en conformité | Audit de chaque décision puis corrections ciblées, listes publicitaires et sécurité signées, sources et hébergement qualifiés, actualisation automatique/reprise/expiration/révocation, séparation exceptions, démarrage et pause 5 min/arrêt durable, accueil et réglages épurés, compteur publicitaire persistant, opt-in rapports de panne, mise à jour APK, tests et rapports. Clôture sur matrice documentée et preuves hôte pertinentes ; preuves Android aux jalons 2–3. |
+| 2 — Consolidation et qualification technique | Audit transversal du code et des dépendances (Maven A-008, licences A-014), CI expérimentale du SHA exact, Java/Gradle/Rust/JNI, quatre ABI, Lint, tests, APK de recette signé/aligné/intègre, branding vérifié. Aucun push sans autorisation. |
+| 3 — Recette physique et corrections | Campagne unique multi-appareils Android 8+ et versions récentes, efficacité des deux filtres/faux positifs, automatisation et mise à jour, perte réseau, pause/reprise et redémarrage, sécurité/consentement, endurance, CPU/PSS/batterie/latence, taille APK, accessibilité et néophytes. Corrections uniquement nécessaires, aucune anomalie critique/majeure ouverte ; dépassements des objectifs soumis au PO. |
+| 4 — Version finale | Consolider, contrôler commit exact, signature, empreintes, versioning, installation/mise à niveau, documentation/confidentialité et canal officiel, décision explicite de publication. Verrou maintenu jusque-là. |
+
+### Liste de contrôle du jalon 1 (pas 12 micro-lots)
+
+| Réf | Périmètre | État après 21f56 |
+|---|---|---|
+| J1.01 | Audit des écarts | 112 entrées recensées et première revue source et extension hybride, CNAME raccordé ; approfondissements par correctif, aucune certification physique |
+| J1.02 | Exceptions indépendantes | moteur séparé, exceptions CNAME par cible ; stockage local sécurité, UI avancée et confirmation raccordés et testés sur hôte ; avertissement appliqué/erreur, contre-audit des exclusions VPN et recette Android ouverts |
+| J1.03 | Qualification et signature des deux familles | publicitaire HTTPS historique non signé ; 21f46 primitives de manifeste et stockage séparés par famille, outils signature/vérification compatibles ; 21f47 acquisition/renouvellement publicitaire signé et snapshot frais testés ; 21f48 mode signé dans RuleRuntime, publication conjointe, expiration séparée et clés indépendantes testées sur hôte ; 21f49 chargement à froid et exclusion des règles historiques non signées testés ; 21f50 revue bornée des candidats et conversion conservatrice du sous-ensemble publicitaire, 10 080 décisions Java concordantes ; corpus distant indisponible, snapshot CERT hors plafond et 1 alerte suffixe ; activation Android, qualification réelle des corpus/droits/plafonds et ancres ouvertes ; 21f55 fabrique signée à configuration fixe et seeds authentifiés, sélection Rules préparée (APPROVED=null), aucune ancre réelle |
+| J1.04 | Renouvellement automatique cyber | renouvellement explicite idempotent testé, récupération locale si commit déjà effectué ; 21f49 planification commune 6 h, marge 6 h 15, vérifications indépendantes et récupération testées sur hôte ; endpoint réel absent ; snapshot expire le 13/12/2026 ; 21f55 transport manifeste typé corrigé, premier contrôle indépendant des dates historiques, 136 assertions maintenance via HTTP simulé |
+| J1.05 | Hébergement | aucun hébergeur/endpoint approuvé ; sources documentées, accès HTTPS réel bloqué par DNS dans cet environnement ; vérifier qualification, ancre et budget ; 21f55 probe des deux familles et [protocole d’activation](ACTIVATION-FILTRES-SIGNES.md) |
+| J1.06 | Démarrage/reprise | BootReceiver, AutoStart et récupération ; garde de chaque livraison et échéance restaurée, qualification réelle Android ouverte |
+| J1.07 | Pause 5 min et arrêt durable | échéance 5 min, reprise manuelle et automatique (timer + alarme inexacte + boot), arrêt durable confirmé en avancé ; 88 assertions hôte, recette Android/veille/lockdown ouverte |
+| J1.08 | Accueil et réglages | 21f54 : accès Réglages discret, navigation Retour explicite, Sites autorisés direct, À propos et Assistance et outils techniques repliés, thème système seul, portrait demandé et mises en page adaptatives conservées ; titre exact, compteur et avertissements préservés ; 103 contrôles UI statiques réussis. Corrections source du chantier 1 terminées ; rendu, TalkBack, rotation imposée, accessibilité et tests néophytes aux jalons 2–3. |
+| J1.09 | Compteur cumulé | décision finale publicitaire distinguée de la sécurité, compteur local persistant par lots, définition en avancé ; tests hôte réussis, durabilité Android, pertes après arrêt brutal et coût à mesurer |
+| J1.10 | Rapports de panne | 21f53 politique opt-in et stockage privé testés (372 + 68 assertions), schéma fermé, péremption et révocation confirmée ; aucun collecteur, consentement UI ni transport raccordé ; qualification du retrait en erreur disque, hébergement et rétention 30 jours requis ; [contrat](RAPPORTS-PANNE.md) |
+| J1.11 | Mise à jour APK | 21f52 URI liée au reçu, validation à l’ouverture, invalidation avant révocation, isolation expérimentale ; 10 105 + 51 assertions ; canal et installation Android réels à qualifier |
+| J1.12 | Tests/rapports | tests historiques conservés ; tests de classement DNS, persistance, concurrence, erreurs et reprise ajoutés en 21f41 ; 99 assertions supplémentaires CNAME et 10 000 mutations déterministes en 21f42 ; 72 assertions profils DNS et 16 supplémentaires sur annulation en 21f43 ; tests de persistance/confirmation et erreurs exceptions sécurité en 21f44 ; 88 assertions démarrage/pause/réveil (+57) en 21f45 ; 62 assertions renouvellement (+36) et 100 stockage (+15), interop des deux familles en 21f46 ; 74 assertions coordinateur (+35) en 21f47 ; 240 assertions runtime (+71) et 20 055 FilterTest (+27) en 21f48 ; 15 nouveaux tests hôte de qualification/conversion en 21f50, 10 080 décisions Java comparées ; 21f51 40 024 assertions lexicales et 82 évaluation, preuves corpus réels et Android ouvertes ; 21f55 98 transport, 140 planification, 86 bootstrap signé, 136 maintenance, 53 confidentialité ; suites hôte réussies ; 21f56 probe 49, évaluateur 93, confidentialité 54, 69 groupes JVM, inventaire réel et probe réseau bloqué, voir AUDIT-21F56 |
+
+Priorité d'exécution restante : qualifier sources, ancres distinctes et hébergement, renseigner la configuration fixe du bootstrap signé préparé en 21f55 uniquement après qualification, sans réintroduire de règles non signées ni d’exceptions de fournisseur non qualifiées ; qualifier en exploitation le renouvellement des deux familles avec reprise anticipée raccordé en 21f49, rapports de panne consentis, mise à jour APK et autres écarts du registre. Pause/arrêt durable 21f45 : code raccordé, recette physique obligatoire (veille, redémarrage, restrictions FGS et VPN permanent). Compteur 21f41 et exceptions de sécurité 21f44 : raccordement source et tests hôte réalisés ; durabilité, interface et efficacité physique au jalon 3. Les erreurs de persistance des exceptions ne sont pas assimilées à un succès : le dernier choix confirmé est conservé dans le processus, une reconstruction complète est nécessaire après un échec d'application. Contre-auditer l'exclusion totale d'une application (distincte des exceptions de domaine). Aucun nouveau paramètre superflu. Ne pas faire de publication réelle ou signer avec une clé fictive. Sources, hébergement et politiques externes non qualifiés restent des blocages explicites. Le jalon 1 reste ouvert. Qualification réelle des profils candidats bloquée dans cet environnement ; regrouper avec la recette réseau et la vérification des conditions d’usage.
+
+21f50 : outils de revue et conversion hors ligne disponibles (`review-filter-candidate.py`, `prepare-advertising-candidate.py`). L'admission exige toujours une revue indépendante des droits, du PSL, des règles, de la fraîcheur et de l'empreinte finale ; aucun changement du plafond de signature. Ne pas tronquer le snapshot CERT ni supprimer des exceptions de fournisseur pour forcer une conversion. 21f51 : H5 primitive locale et outil d’évaluation agrégée hors ligne réalisés, aucune activation ; corpus indépendants et critères à qualifier. Prochaine priorité parallélisable : mise à jour APK, rapports consentis et UI/UX, sans masquer les blocages externes de H1/H4/H5.
+
+21f52 : transmission APK durcie et canal expérimental isolé. 21f53 : socle de rapports de panne consentis, sans activation ; ne pas compter J1.10 comme satisfait avant capture minimale, consentement effectif, transport qualifié et preuve de rétention. 21f54 : contre-audit UI/UX et corrections source réalisés, 103 contrôles statiques réussis ; recette réelle obligatoire. Les blocages externes H1/H4/H5 et J1.10 restent explicites. Aucun cinquième jalon.
+
+21f55 : défaut transport HTTPS publicitaire reproduit et corrigé, configuration signée fixe et seeds indépendants raccordés côté source, aucune activation ; première vérification indépendante des dates historiques. Ne pas compter H1 comme opérationnel tant que les preuves externes du protocole ne sont pas réunies.
+
+### Regroupement des cinq chantiers de clôture du jalon 1
+
+1. UI/UX : corrections source du lot 21f54 terminées ; qualification Android reportée à la recette prévue, aucune certification d’accessibilité.
+2. Listes signées : 21f55 raccordement candidat et transport corrigés, configuration fixe inactive. Qualification des corpus réels, droits/PSL, ancres distinctes, hébergement, rotation/révocation et renouvellement opérationnel restent ouverts. Voir [protocole](ACTIVATION-FILTRES-SIGNES.md). Ne jamais contourner le plafond ni fabriquer de clés ou d’URL ; avancer les chantiers 3–4 en parallèle des prérequis externes.
+3. Moteur hybride H4/H5 : 21f56 probe individuel reproductible, 24 erreurs de résolution hôte, inventaire réel 7 769/127 749 avec indice lexical (6,08 %), aucune mesure de précision ni activation ; corpus indépendant, politique d’exceptions/profil et recette réseau restent ouverts. Ne pas multiplier les lots en l’absence de preuves externes ; avancer le chantier 4/5.
+4. Rapports de panne consentis : capture et UI opt-in, transport et rétention qualifiés, révocation robuste.
+5. Contre-audit transversal : vérifier les 112 décisions et l’extension hybride, traiter les écarts restants ou soumettre les arbitrages nécessaires au PO. Quatre jalons inchangés.
+
+L’extension hybride est incluse au jalon 1 : H2 suffixes existants, H3 CNAME implémenté et testé sur hôte, H1 listes signées à finaliser et H4 circuit candidat cloisonné (Cloudflare anti-malware/DNS4EU Protective, Quad9 écarté pour France) à qualifier et raccorder, H5 primitive lexicale et évaluation hôte implémentées en 21f51 (40 024 + 82 assertions), aucun blocage ; corpus indépendants, mesure des faux positifs, qualification et raccordement ouverts. Regrouper les travaux de distribution signée et d'autonomie des listes, puis les autres écarts ; pause/reprise raccordée en 21f45 ; vérifier les interactions avec les exceptions désormais raccordées. La qualification des fournisseurs DNS doit respecter les commandes indépendantes et ne pas créer de repli non filtrant silencieux. Au jalon 3, mesurer séparément l'apport et le coût des couches. Aucun nouveau jalon. Voir [AUDIT-21F43.md](AUDIT-21F43.md) et [AUDIT-21F44.md](AUDIT-21F44.md).
+
+
+---
+
+## Historique — plan 21f39 remplacé
+
+Socle 21f39 : BootReceiver, planification publicitaire 6 h, deux destinations principales et fonctions avancées, couverture complète conditionnée aux deux filtres et au tunnel. Voir AUDIT-21F39.md. CI stable historique non probante pour la copie expérimentale.
 
 Priorité : après consolidation technique du socle 14.10, chantier 15 (centre d’audit embarqué). Les portes physiques, Maven, licences et signature du [dossier courant](../VALIDATION-1.9.6.md) restent ouvertes. Les jalons versionnés ci-dessous sont historiques, pas des versions à réintégrer.
 
@@ -375,3 +453,78 @@ Lot 20d3 — confidentialité des exports : copie défensive bornée, test de mu
 21f17 — garde-fou obligatoire avant signature, contrôle PSL et racines protégées ; un refus sur la liste réelle, sans activation. [Audit](AUDIT-21F17.md). Prochain : revue du refus et qualification du référentiel.
 
 21f18 — support du texte officiel PSL, garde-fou des ancêtres renforcé ; 7 tests ciblés réussis. [Audit](AUDIT-21F18.md). Prochain : obtenir et qualifier la PSL officielle complète. Aucun changement Android, activation/publication verrouillées.
+
+### 21f27 — renouvellement expérimental
+Entrée de renouvellement explicite testée hors réseau ; endpoint fixé à la construction et absent de toutes les configurations Android actuelles. Restent : rotation de confiance, service de publication approuvé, gestion de cadence et consentement UI, compilation et recette physique. Ne pas activer automatiquement.
+
+### 21f28 — migration locale de confiance
+Primitive planifiée testée sur JVM, non activée. Restent politique de révocation, service de distribution, cadence, consentement et intégration Android. Voir [audit](AUDIT-21F28.md).
+
+21f30 — modèle de récupération par nouvelle génération de confiance, testé mais non raccordé ; [audit](AUDIT-21F30.md). Prochain : politique de confiance et hébergement à qualifier.
+
+21f31 — transport renforcé, recette hébergement et raccordement Android encore ouverts. [Audit](AUDIT-21F31.md).
+
+21f32 — protocole de qualification hébergement et probe manuel ; [audit](AUDIT-21F32.md). Recette réseau réelle et approbation du prestataire ouvertes. Prochain : activation/désactivation indépendante.
+
+21f35 — commandes UI expérimentales et gestion asynchrone de la transition, état réel distinct du choix demandé ; [audit](AUDIT-21F35.md). Recette Android ouverte. Prochain : filtre publicitaire indépendant.
+
+21f36 — quatre combinaisons au moteur expérimental, conservation des exceptions, index et génération cohérents ; [audit](AUDIT-21F36.md). Prochain 21f37 : persistance et raccordement Android de la couche historique, puis qualification.
+
+21f37 — deux commandes locales indépendantes, préférences séparées, état sans filtre et export ; JVM générale et contrôles ciblés réussis. [Audit](AUDIT-21F37.md). Prochain 21f38 : contre-audit cycle de vie, persistance, concurrence et états, recette Android. Hébergement réel et publication toujours verrouillés.
+
+21f38a — choix pré-démarrage, publication initiale commune au chargement et à l'actualisation, gestion des erreurs d'écriture ; 184 assertions d'intégration hôte et JVM générale réussies. [Audit](AUDIT-21F38A.md). Prochain 21f38b : contre-audit concurrence et génération après échec, convergence des choix, puis qualification Android. Publication verrouillée.
+
+21f38b — reprise de génération après échec pré-écriture, maintien des gardes après écriture incertaine, concurrence remplacement/commande ; 150 assertions runtime. [Audit](AUDIT-21F38B.md). Prochain 21f38c : convergence des préférences et de l'état effectif, état d'erreur par couche, redémarrage et recette physique. Publication verrouillée.
+
+21f38c1 — erreurs indépendantes, exclusion mutuelle commune, messages d'écart choix/filtre ; [audit](AUDIT-21F38C1.md). Prochain 21f38c2 : convergence après remplacement, notifications et rapports à qualifier. Publication verrouillée.
+
+21f38c2 — convergence des choix lors d'une reconstruction complète, opt-out explicite atomique, gardes après écriture incertaine conservées ; [audit](AUDIT-21F38C2.md). Prochain 21f38c3 : instantanés, notifications, rapports et erreurs résiduelles. Publication verrouillée.
+
+21f38c3 — état des deux choix échantillonné sans verrou d'écriture, preuve de reprise et retrait indépendant des erreurs obsolètes, rapports TXT/ZIP contextualisés ; 82 assertions contrôleur, 576 intégration hôte, suite JVM et contrôles statiques réussis. [Audit](AUDIT-21F38C3.md). Notification VPN neutre conservée. Prochain 21f39 : consolidation, contre-audit et CI expérimentale isolée, recette physique, qualification distribution et performances. Publication verrouillée.
+
+
+21f41 — compteur publicitaire cumulé (décisions DNS finales, sans historique), stockage local confirmé par lots, reprises bornées, UI discrète, tests hôte et matrice actualisés ; [audit](AUDIT-21F41.md). Jalon 1 toujours ouvert, aucune publication.
+
+21f42 — analyse CNAME liée à la question sur le chemin partagé UDP/TCP, IPv4/IPv6, cache et générations ; 1428 assertions politique DNS (+99), 10 000 mutations, suite JVM et contrôles ciblés réussis. Extension hybride validée et documentée ; autres couches et recette ouvertes. [Audit](AUDIT-21F42.md).
+
+21f43 — profils DoH cloisonnés et secours borné, annulation distincte d’une panne, candidats revus le 6 décembre 2026. Aucune activation fournisseur ni changement UI. Voir [AUDIT-21F43.md](AUDIT-21F43.md).
+
+21f44 — exceptions de sécurité locales indépendantes, confirmation avancée, gestion des erreurs et avertissement conditionnel sans historique. Voir [AUDIT-21F44.md](AUDIT-21F44.md). Quatre jalons inchangés.
+
+21f45 — pause 5 min persistante, timer et réveil non exact avec garde de consentement, arrêt durable confirmé en avancé, notification sans raccourci arrêt ; 88 assertions hôte (+57), 65 groupes JVM, contrôles statiques réussis. Voir [AUDIT-21F45.md](AUDIT-21F45.md). Jalon 1 toujours ouvert, quatre jalons inchangés.
+
+21f46 — renouvellement idempotent authentifié, récupération sans retéléchargement si déjà persisté, format et stockage publicitaire séparés et outils hors ligne mutualisés. 62 assertions renouvellement, 100 stockage, interop des deux familles et suite JVM réussies. Aucun endpoint, clé opérationnelle ni raccordement publicitaire signé ; jalon 1 toujours ouvert. [Audit](AUDIT-21F46.md).
+
+
+21f48 — publication et renouvellement publicitaire signés raccordés au runtime explicite, expiration par couche, état effectif dans accueil/rapports, 71 assertions runtime et 27 FilterTest supplémentaires. Le mode signé publicitaire n’est pas encore sélectionné par Android ; J1 reste ouvert. [Audit](AUDIT-21F48.md).
+
+21f49 — maintenance signée raccordée au job existant ; chargement à froid et migration sans règles non signées, 76 assertions planification, 102 maintenance, 15 à froid et 11 migration. J1 ouvert, aucun endpoint réel. [Audit](AUDIT-21F49.md).
+
+
+21f56 — H4/H5 : probe DNS sans secours pour distinguer chaque endpoint, 24 tentatives réelles toutes bloquées à la résolution des noms des fournisseurs ; inventaire descriptif du snapshot CERT, 6,08 % de noms avec indice lexical, aucun seuil adopté. [Audit](AUDIT-21F56.md). Matrice inchangée, qualification H4/H5 ouverte. Prochain chantier 4/5 : rapports de panne consentis ; quatre jalons inchangés, J1 non clos.
+
+21f57 : J1.10 transport candidat et purge locale, autorisation de session testée en échec de révocation ; 407/76/72 assertions, suites hôte réussies. Consentement répété et perte interprocessus à arbitrer, capture/serveur/rétention non qualifiés. J1 ouvert ; engager contre-audit des 112 exigences sans promotion artificielle.
+
+
+21f58 : confirmation de tout nouvel ajout aux exclusions applicatives, preuve statique transférée. 21f59 : écriture contrôlée hors UI, vue confirmée commune, rejet des modifications obsolètes et indication de divergence VPN ; JVM ciblée 18+16, UI 105, confidentialité 54, branding 29, CI 14, chaîne 9. JVM générale interrompue (124), Android et distant non qualifiés. Matrice P59/M37/E9/V7 inchangée. Jalon 1/4, chantier 5/5 ouvert. Voir [AUDIT-21F59.md](AUDIT-21F59.md). Prochain : durabilité en cas de double échec disque et cycle de vie, autres écarts locaux, arbitrage groupé infrastructure et sources.
+
+
+21f60 — Persistance atomique des exclusions applicatives, tests ciblés 36 assertions ; UI 105, confidentialité expérimentale 54, CI 14, chaîne 9, branding intact. JVM générale interrompue ; deux échecs du contrôle stable hérités, Android/distant non qualifiés. Matrice P59/M37/E9/V7 inchangée, J1 chantier 5/5 ouvert. Voir [AUDIT-21F60.md](AUDIT-21F60.md). Prochain : migration durable, exceptions de sécurité, choix des protections et cycle de vie.
+
+
+21f61 — Intégrité V2 des exclusions et retrait contrôlé du fallback lors du prochain enregistrement, 44 assertions ciblées, UI 105, confidentialité 54, CI 14, chaîne 9, branding 29. JVM générale interrompue ; Android et distant non qualifiés. P59/M37/E9/V7 inchangé, J1 chantier 5/5 ouvert. Voir [AUDIT-21F61.md](AUDIT-21F61.md). Prochain : exceptions de sécurité, commandes des protections et cycle de vie VPN.
+
+
+21f62 — Persistance atomique distincte des choix publicitaire/cyber et exceptions de sécurité, migration et intégrité, isolation des temporaires, support Unicode, adaptation des doubles Android. Reconstruction RELOAD avec reprise bornée et contrôle du choix. Suite expérimentale complète 1 465 assertions, ciblés 175, UI 105, confidentialité 54, CI 14, chaîne 9, branding 29. Suite JVM générale : sortie jusqu’au dernier test mais code de sortie non capturé (commande interrompue par limite de durée) ; non certifiée. Android et distant non qualifiés. P59/M37/E9/V7. J1 chantier 5/5 ouvert : neuf écarts, infrastructure et qualification H4/H5, rapports et canal APK, contre-audit individuel restant. Voir [AUDIT-21F62.md](AUDIT-21F62.md) et [PORTE-JALON1-21F62.md](PORTE-JALON1-21F62.md). Aucun push ni publication.
+
+
+21f63 : orientations infrastructures validées par PO ; collecteur candidat et purge locale testés, configuration déploiement non exécutée, GitHub Releases retenu sans publication. P59/M37/E9/V7 ; J1 ouvert. Voir AUDIT-21F63.md.
+
+
+21f64 — J1 ouvert : journal SQLite durable et récupération après interruption testés (7/7), chaîne signature/qualification (33/33), Cloudflare Pages candidat documentaire, sources non admises. P59/M37/E9/V7 conservés. Voir AUDIT-21F64.md. Prochaine priorité : consentement/capture crash, corpus admissibles, preuves opérationnelles, signature et canal APK. Aucun push ni publication.
+
+
+21f65 — J1 chantier 5/5 ouvert : classificateur pur des motifs de sortie API 30+, 47 assertions, politique crash 407, confidentialité 54, UI 105, branding 29. Aucune capture Android activée ; consentement interprocessus, API 26–29, corpus, hébergement, clés et rétention distante non qualifiés. P59/M37/E9/V7. Voir AUDIT-21F65.md. Aucun push ni publication.
+
+
+21f72 — H5 : mode holdout avec rejet du recouvrement exact et ancêtre/descendant, 99 assertions évaluateur et 40024 assertions synthétiques ; indépendance de provenance et corpus étiquetés encore ouverts. H4 non activé ; J1 chantier 5/5 ouvert. Voir AUDIT-21F72.md. Aucun push ni publication.

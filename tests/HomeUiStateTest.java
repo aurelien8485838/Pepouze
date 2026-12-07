@@ -29,6 +29,22 @@ public final class HomeUiStateTest {
             HomeUiState.Tone.WARNING, HomeUiState.Tone.WARNING, HomeUiState.Tone.ERROR, HomeUiState.Tone.INFO};
         check(states.length == expected.length);
         for (int i=0; i<states.length; i++) check(states[i].tone()==expected[i]);
-        System.out.println("Home UI state: "+checks+" assertions OK; all 64 combinations");
+        for(HomeUiState state:states)
+            for(boolean settled:new boolean[]{false,true})
+                for(boolean loaded:new boolean[]{false,true})
+                    for(boolean ads:new boolean[]{false,true})
+                        for(boolean cyber:new boolean[]{false,true}) {
+                            HomeUiState.Coverage coverage=state.coverage(settled,loaded,ads,cyber);
+                            HomeUiState.Coverage want=!state.full()||!settled||!loaded?HomeUiState.Coverage.UNCONFIRMED:
+                                    ads&&cyber?HomeUiState.Coverage.BOTH:ads||cyber?HomeUiState.Coverage.PARTIAL:HomeUiState.Coverage.NONE;
+                            check(coverage==want);
+                            HomeUiState.Tone wantTone=!state.full()?state.tone():
+                                    want==HomeUiState.Coverage.BOTH?HomeUiState.Tone.ACTIVE:
+                                    want==HomeUiState.Coverage.PARTIAL?HomeUiState.Tone.WARNING:
+                                    want==HomeUiState.Coverage.NONE?HomeUiState.Tone.PAUSED:HomeUiState.Tone.INFO;
+                            check(state.displayTone(coverage)==wantTone);
+                            check((state.displayTone(coverage)==HomeUiState.Tone.ACTIVE)==(state.full()&&settled&&loaded&&ads&&cyber));
+                        }
+        System.out.println("Home UI state: "+checks+" assertions OK; tunnel and layer combinations");
     }
 }

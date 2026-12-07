@@ -3,14 +3,52 @@ import java.util.*;
 import java.io.InterruptedIOException;
 /** Exact immutable suffix index: sorted packed characters and offsets, no per-rule objects retained. */
 final class FilterIndex {
-    private final Packed deny,allow;
-    FilterIndex(Set<String>d,Set<String>a){this(d,a,false);}
-    private FilterIndex(Set<String>d,Set<String>a,boolean cancellable){
-        checkpoint(cancellable);allow=new Packed(a,null,cancellable);deny=new Packed(d,allow,cancellable);checkpoint(cancellable);
+    private final Packed deny,allow,exactDeny;
+    private final Packed securityDeny,securityAllow;
+    enum Decision { ALLOW, ADVERTISING, SECURITY }
+    FilterIndex(Set<String>d,Set<String>a){this(d,a,Collections.emptySet(),false);}
+    private FilterIndex(Set<String>d,Set<String>a,Set<String> exact,boolean cancellable){
+        checkpoint(cancellable);allow=new Packed(a,null,cancellable);deny=new Packed(d,allow,cancellable);exactDeny=exact.isEmpty()?EMPTY:new Packed(exact,allow,cancellable,false);securityDeny=null;securityAllow=null;checkpoint(cancellable);
     }
     /** Only staging opts into cancellation; historical synchronous callers are unchanged. */
     static FilterIndex interruptible(Set<String>d,Set<String>a)throws InterruptedIOException{
-        try{return new FilterIndex(d,a,true);}catch(BuildInterrupted e){throw new InterruptedIOException("Index construction interrupted");}
+        try{return new FilterIndex(d,a,Collections.emptySet(),true);}catch(BuildInterrupted e){throw new InterruptedIOException("Index construction interrupted");}
+    }
+    /** Candidate API: explicit exact names, not enabled by legacy or signed parsers. */
+    static FilterIndex withExactAdvertising(Set<String> suffixes,Set<String> exceptions,Set<String> exact)throws InterruptedIOException{
+        try{return new FilterIndex(suffixes,exceptions,exact,true);}catch(BuildInterrupted e){throw new InterruptedIOException("Index construction interrupted");}
+    }
+    /** Share the immutable advertising index; only pack the independently authorized security layer. */
+    private FilterIndex(FilterIndex advertising,Set<String> security,Set<String> exceptions){
+        if(advertising.securityDeny!=null)throw new IllegalArgumentException("Expected advertising baseline");
+        checkpoint(true);deny=advertising.deny;allow=advertising.allow;exactDeny=advertising.exactDeny;
+        securityAllow=new Packed(exceptions,null,true);securityDeny=new Packed(security,securityAllow,true);
+        checkpoint(true);
+    }
+    static FilterIndex withSecurity(FilterIndex advertising,Set<String> security,Set<String> exceptions)throws InterruptedIOException{
+        try{return new FilterIndex(advertising,security,exceptions);}catch(BuildInterrupted e){throw new InterruptedIOException("Index construction interrupted");}
+    }
+    // Empty packed sets are immutable and shared. No sorting or copying on layer removal.
+    private static final Packed EMPTY = new Packed(Collections.emptySet(),null,false);
+    private FilterIndex(Packed deny,Packed allow,Packed exactDeny,Packed securityDeny,Packed securityAllow){
+        this.deny=deny;this.allow=allow;this.exactDeny=exactDeny;this.securityDeny=securityDeny;this.securityAllow=securityAllow;
+    }
+    /** Replace only advertising with an already built baseline, retaining security and its exceptions. */
+    FilterIndex replaceAdvertising(FilterIndex advertising){
+        Objects.requireNonNull(advertising);
+        if(advertising.securityDeny!=null)throw new IllegalArgumentException("Expected advertising baseline");
+        if(deny==advertising.deny&&allow==advertising.allow&&exactDeny==advertising.exactDeny)return this;
+        return new FilterIndex(advertising.deny,advertising.allow,advertising.exactDeny,securityDeny,securityAllow);
+    }
+    /** Remove advertising independently, without rebuilding the security index. */
+    FilterIndex withoutAdvertising(){
+        if(deny==EMPTY&&allow==EMPTY&&exactDeny==EMPTY)return this;
+        return new FilterIndex(EMPTY,EMPTY,EMPTY,securityDeny,securityAllow);
+    }
+    /** Remove security independently, without rebuilding the advertising index. */
+    FilterIndex withoutSecurity(){
+        if(securityDeny==null)return this;
+        return new FilterIndex(deny,allow,exactDeny,null,null);
     }
     private static final class BuildInterrupted extends RuntimeException {}
     private static void checkpoint(boolean enabled){if(enabled&&Thread.currentThread().isInterrupted())throw new BuildInterrupted();}
@@ -23,14 +61,26 @@ final class FilterIndex {
         }
         return false;
     }
-    boolean blocked(String name){if(name==null||name.length()>254)return false;String n=name.toLowerCase(Locale.ROOT);int end=n.length();if(n.endsWith("."))end--;return !allow.suffix(n,end)&&deny.suffix(n,end);}
-    int denyCount(){return deny.size();}int allowCount(){return allow.size();}
-    long payloadBytes(){return deny.payloadBytes()+allow.payloadBytes();}
+    /** Security wins on an overlap. An exception affects its own layer only. */
+    Decision decision(String name){
+        if(name==null||name.length()>254)return Decision.ALLOW;
+        String n=name.toLowerCase(Locale.ROOT);int end=n.length();if(n.endsWith("."))end--;
+        if(securityDeny!=null&&!securityAllow.suffix(n,end)&&securityDeny.suffix(n,end))return Decision.SECURITY;
+        return !allow.suffix(n,end)&&(deny.suffix(n,end)||exactDeny.size()!=0&&exactDeny.contains(n,0,end))?Decision.ADVERTISING:Decision.ALLOW;
+    }
+    boolean blocked(String name){return decision(name)!=Decision.ALLOW;}
+    /** Applied security exceptions only, without exposing their names. */
+    boolean hasSecurityExceptions(){return securityAllow!=null&&securityAllow.size()!=0;}
+    // Counts describe packed entries per layer, not distinct domains across both layers.
+    int denyCount(){return deny.size()+exactDeny.size()+(securityDeny==null?0:securityDeny.size());}
+    int allowCount(){return allow.size()+(securityAllow==null?0:securityAllow.size());}
+    long payloadBytes(){return deny.payloadBytes()+allow.payloadBytes()+(exactDeny==EMPTY?0:exactDeny.payloadBytes())+(securityDeny==null?0:securityDeny.payloadBytes()+securityAllow.payloadBytes());}
     /** Bounded structural sample, not a cryptographic integrity check. */
-    boolean auditSample(){return deny.auditSample()&&allow.auditSample();}
+    boolean auditSample(){return deny.auditSample()&&allow.auditSample()&&exactDeny.auditSample()&&(securityDeny==null||securityDeny.auditSample()&&securityAllow.auditSample());}
     private static final class Packed {
         final byte[] ascii;final char[] wide;final int[] offsets;
-        Packed(Set<String> source,Packed exceptions,boolean cancellable){
+        Packed(Set<String> source,Packed exceptions,boolean cancellable){this(source,exceptions,cancellable,true);}
+        Packed(Set<String> source,Packed exceptions,boolean cancellable,boolean compressSuffixes){
             // Collect the retained references directly: no second hash table or nodes.
             BitSet lengths=new BitSet(254);
             for(String n:source){checkpoint(cancellable);lengths.set(n.length());}
@@ -38,7 +88,7 @@ final class FilterIndex {
             for(String n:source){
                 checkpoint(cancellable);
                 if(exceptions!=null&&exceptions.suffix(n,n.length()))continue;
-                if(!hasParent(n,source,lengths))sorted[count++]=n;
+                if(!compressSuffixes||!hasParent(n,source,lengths))sorted[count++]=n;
             }
             checkpoint(cancellable);
             if(cancellable)Arrays.sort(sorted,0,count,(left,right)->{checkpoint(true);return left.compareTo(right);});
@@ -72,6 +122,6 @@ final class FilterIndex {
         long payloadBytes(){return 4L*offsets.length+(ascii!=null?ascii.length:2L*wide.length);}
         int compare(String q,int from,int end,int row){int a=offsets[row],len=offsets[row+1]-a,n=Math.min(len,end-from);for(int i=0;i<n;i++){int c=ascii!=null?ascii[a+i]&255:wide[a+i];int diff=c-q.charAt(from+i);if(diff!=0)return diff;}return len-(end-from);}
         boolean contains(String q,int from,int end){int lo=0,hi=size()-1;while(lo<=hi){int mid=(lo+hi)>>>1,c=compare(q,from,end,mid);if(c==0)return true;if(c<0)lo=mid+1;else hi=mid-1;}return false;}
-        boolean suffix(String q,int end){for(int from=0;;){if(contains(q,from,end))return true;int dot=q.indexOf('.',from);if(dot<0||dot>=end)return false;from=dot+1;}}
+        boolean suffix(String q,int end){if(offsets.length==1)return false;for(int from=0;;){if(contains(q,from,end))return true;int dot=q.indexOf('.',from);if(dot<0||dot>=end)return false;from=dot+1;}}
     }
 }

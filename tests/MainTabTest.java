@@ -10,7 +10,8 @@ public final class MainTabTest {
         MainTab[] expected={MainTab.HOME,MainTab.PROTECTION,MainTab.ACTIVITY,MainTab.SETTINGS};
         for(int i=0;i<expected.length;i++){
             MainTab tab=MainTab.values()[i];check(tab==expected[i]);check(MainTab.restore(tab.name())==tab);
-            check(tab.backTarget()==(tab==MainTab.HOME?null:MainTab.HOME));
+            check(tab.backTarget()==(tab==MainTab.HOME?null:tab==MainTab.SETTINGS?MainTab.HOME:MainTab.SETTINGS));
+            check(tab.primary()==(tab==MainTab.HOME?MainTab.HOME:MainTab.SETTINGS));
         }
         System.out.println("MainTab: "+checks+" assertions OK");
     }

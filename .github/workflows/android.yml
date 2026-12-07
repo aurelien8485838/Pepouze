@@ -2,7 +2,7 @@ name: Android CI — Pépouze
 on:
   workflow_dispatch:
   push:
-    branches: [codex/experimental-dns-21f23]
+    branches: [codex/experimental-dns-21f23, codex/jalon-1-21f119]
 env:
   ORG_GRADLE_PROJECT_pepouzExperimental: 'true'
 permissions:
@@ -118,7 +118,7 @@ jobs:
           path: experimental/smoltcp/target/${{ matrix.target }}/release/libbloquepub_tcp_spike.so
           if-no-files-found: error
   android-build:
-    if: github.ref == 'refs/heads/codex/experimental-dns-21f23'
+    if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/jalon-1-21f119'
     needs: android-native
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -152,6 +152,8 @@ jobs:
             test -s "$dst/libbloquepub_tcp_spike.so"
           done
           bash scripts/test.sh
+          python3 -m unittest discover -s filter-lab/tests
+          bash scripts/test-experimental-feed.sh
           python3 scripts/test-ci-checks.py
           python3 scripts/test-gradle-reports.py
           python3 scripts/test-maven-audit.py
@@ -167,7 +169,11 @@ jobs:
           bash scripts/test-experimental-feed.sh
           python3 scripts/test-ui-policy.py
           python3 scripts/test-qualify-security-feed.py
+          python3 scripts/test-review-filter-candidate.py
+          python3 scripts/test-prepare-advertising-candidate.py
           python3 scripts/test-sign-security-feed.py
+          python3 scripts/test-verify-security-distribution.py
+          python3 scripts/test-probe-security-host.py
           python3 scripts/check-branding.py
           mkdir -p app/build/reports/security
           if test ! -f gradle/verification-metadata.xml; then

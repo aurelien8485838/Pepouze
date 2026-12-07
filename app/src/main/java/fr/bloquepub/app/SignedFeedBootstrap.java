@@ -1,0 +1,129 @@
+package fr.bloquepub.app;
+
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+import java.util.function.LongSupplier;
+
+/** Fixed, build-reviewed trust for both signed families. No remote config or UI switch.
+ * This experimental checkout has no approved operational sources or anchors. */
+final class SignedFeedBootstrap {
+    // The first operational trust namespace must not reuse the offline experimental store.
+    // Never change/delete this directory to recover a failure or rotate a key.
+    static final String DIRECTORY = "signed-filters-v1";
+    static final Configuration APPROVED = null;
+    private SignedFeedBootstrap() {}
+
+    static final class Profile {
+        final String source, body, manifest, publicKeySha256;
+        Profile(String source,String body,String manifest,String publicKeySha256) {
+            this.source=source;this.body=body;this.manifest=manifest;this.publicKeySha256=publicKeySha256;
+        }
+    }
+    static final class Configuration {
+        final Profile security, advertising;
+        Configuration(Profile security,Profile advertising) {
+            this.security=security;this.advertising=advertising;
+        }
+    }
+    static boolean configured(){return APPROVED!=null;}
+
+    // Only the two family-specific asset names are accepted, never a path from a manifest.
+    private static String prefix(SecurityFeedManifest.Family family){
+        return family==SecurityFeedManifest.Family.SECURITY?"signed-security":"signed-advertising";
+    }
+    private static String route(String value)throws IOException {
+        URL url=SecurityFeedTransport.authorized(value,value);
+        // Static hosting uses simple canonical paths. Do not admit ambiguous encodings
+        // or aliases of the same host/path through explicit default ports or case.
+        String path=url.getPath();
+        if(!path.matches("/[A-Za-z0-9._/-]+")||path.contains("//")||path.endsWith("/"))
+            throw new IOException("Invalid signed distribution path");
+        return url.getHost().toLowerCase(Locale.ROOT)+":443"+path;
+    }
+    private static void validate(Profile p,Set<String> routes)throws IOException {
+        if(p==null||p.source==null||!p.source.matches("[a-z0-9][a-z0-9-]{0,63}")||
+                p.publicKeySha256==null||!p.publicKeySha256.matches("[0-9a-f]{64}"))
+            throw new IOException("Incomplete signed distribution profile");
+        if(!routes.add(route(p.body))||!routes.add(route(p.manifest)))
+            throw new IOException("Distinct signed distribution routes required");
+    }
+    private static PublicKey key(ExperimentalFeedBootstrap.Assets assets,Profile p,SecurityFeedManifest.Family family)throws IOException {
+        byte[] der=ExperimentalFeedBootstrap.read(assets,prefix(family)+"-public.der",1024);
+        try {
+            byte[] expected=new byte[32];
+            for(int i=0;i<expected.length;i++)expected[i]=(byte)Integer.parseInt(p.publicKeySha256.substring(2*i,2*i+2),16);
+            if(!MessageDigest.isEqual(expected,MessageDigest.getInstance("SHA-256").digest(der)))
+                throw new IOException("Unapproved signed distribution public key");
+            PublicKey key=KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(der));
+            if(!Arrays.equals(der,key.getEncoded()))throw new IOException("Noncanonical signed distribution key");
+            new SecurityFeedCoordinator.Trust(p.source,p.body,key,family);
+            return key;
+        }catch(GeneralSecurityException e){throw new IOException("Invalid signed distribution key",e);}
+    }
+
+    interface BodyTransport {
+        byte[] fetch(String configured,String requested,SecurityFeedManifest manifest)throws IOException;
+    }
+    static RuleRuntime create(Path directory,ExperimentalFeedBootstrap.Assets assets,LongSupplier clock,
+            boolean security,boolean advertising,Configuration configuration)throws IOException {
+        return create(directory,assets,clock,security,advertising,configuration,SecurityFeedTransport::download);
+    }
+    // Host-only transport seam; the Android caller uses the fixed HTTPS transport above.
+    static RuleRuntime create(Path directory,ExperimentalFeedBootstrap.Assets assets,LongSupplier clock,
+            boolean security,boolean advertising,Configuration configuration,BodyTransport transport)throws IOException {
+        RuleParser.checkInterrupted();
+        if(configuration==null||assets==null||clock==null||transport==null)
+            throw new IOException("Signed distribution configuration unavailable");
+        Set<String> routes=new HashSet<>();
+        Profile s=configuration.security,a=configuration.advertising;
+        validate(s,routes);validate(a,routes);
+        PublicKey sk=key(assets,s,SecurityFeedManifest.Family.SECURITY);
+        PublicKey ak=key(assets,a,SecurityFeedManifest.Family.ADVERTISING);
+        if(((RSAPublicKey)sk).getModulus().equals(((RSAPublicKey)ak).getModulus()))
+            throw new IOException("Independent signing keys required");
+        RuleParser.checkInterrupted();
+        Files.createDirectories(directory);
+        if(!Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid signed distribution directory");
+        RuleRuntime runtime=new RuleRuntime(directory,s.source,s.body,sk,clock,
+                (requested,m)->transport.fetch(s.body,requested,m),s.manifest,
+                a.source,a.body,ak,(requested,m)->transport.fetch(a.body,requested,m),a.manifest);
+        runtime.initializeSecurityChoice(security);
+        runtime.initializeAdvertisingChoice(advertising);
+        // Seed independent empty stores from signed APK assets only. An expired or
+        // missing seed is unavailable until authenticated renewal; no historical fallback.
+        seed(directory,assets,clock,s,sk,SecurityFeedManifest.Family.SECURITY);
+        seed(directory,assets,clock,a,ak,SecurityFeedManifest.Family.ADVERTISING);
+        return runtime;
+    }
+    private static void seed(Path dir,ExperimentalFeedBootstrap.Assets assets,LongSupplier clock,
+            Profile profile,PublicKey key,SecurityFeedManifest.Family family)throws IOException {
+        try {
+            SecurityFeedStore store=new SecurityFeedStore(dir,profile.source,key,family);
+            if(store.floor()!=0)return; // retain even an expired authenticated rollback floor
+            String prefix=prefix(family);
+            SecurityManifestWire.Declaration declaration=SecurityManifestWire.decode(family,
+                    ExperimentalFeedBootstrap.read(assets,prefix+"-manifest.txt",SecurityManifestWire.MAX_BYTES));
+            new SecurityFeedCoordinator(dir,profile.source,profile.body,key,Collections.emptySet(),Collections.emptySet(),clock,
+                    (url,m)->{
+                        if(!profile.body.equals(url)||m.family()!=family)throw new IOException("Unexpected seed route");
+                        return ExperimentalFeedBootstrap.read(assets,prefix+"-domains.txt",m.length());
+                    },family).update(declaration.source,declaration.sequence,declaration.expires,declaration.length,declaration.digest(),declaration.signature());
+        }catch(InterruptedIOException cancelled){throw cancelled;}
+        catch(IOException unavailable){RuleParser.checkInterrupted(); /* no seed applied; authenticated maintenance may recover */}
+    }
+}

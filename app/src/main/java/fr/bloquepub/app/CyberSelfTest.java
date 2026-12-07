@@ -17,7 +17,7 @@ final class CyberSelfTest {
         throw new AssertionError("Expected rejection");
     }
     private static Set<String> domains()throws IOException{return SecurityDomainFeed.read(new ByteArrayInputStream("bad.example.test\n".getBytes(StandardCharsets.US_ASCII)));}
-    private static FilterIndex merged()throws IOException{return SecurityDomainFeed.candidate(Collections.singleton("ads.example.test"),Collections.singleton("safe.bad.example.test"),domains());}
+    private static FilterIndex merged()throws IOException{return SecurityDomainFeed.candidate(Collections.singleton("ads.example.test"),Collections.singleton("safe.bad.example.test"),domains(),Collections.singleton("explicit.bad.example.test"));}
     /** Ephemeral synthetic key, never stored or used as a production trust anchor. */
     private static final class Fixture {
         final byte[] body="bad.example.test\n".getBytes(StandardCharsets.US_ASCII);
@@ -61,8 +61,8 @@ final class CyberSelfTest {
         SelfTest.Report r=new SelfTest.Report();
         r.check("CYBER-PARSE",()->{SelfTest.require(domains().equals(Collections.singleton("bad.example.test")));return "Liste synthétique acceptée";});
         r.check("CYBER-PARSE-REJECT",()->{rejects(()->SecurityDomainFeed.read(new ByteArrayInputStream("https://bad.example.test\n".getBytes(StandardCharsets.US_ASCII))));return "Entrée hors format refusée";});
-        r.check("CYBER-FILTER",()->{FilterIndex i=merged();SelfTest.require(i.blocked("ads.example.test")&&i.blocked("sub.bad.example.test")&&!i.blocked("notbad.example.test"));return "Fusion et frontières de suffixe";});
-        r.check("CYBER-EXCEPTION",()->{FilterIndex i=merged();SelfTest.require(!i.blocked("safe.bad.example.test")&&!i.blocked("sub.safe.bad.example.test")&&i.blocked("bad.example.test"));return "Exceptions prioritaires";});
+        r.check("CYBER-FILTER",()->{FilterIndex i=merged();SelfTest.require(i.blocked("ads.example.test")&&i.blocked("sub.bad.example.test")&&!i.blocked("notbad.example.test"));return "Couches indépendantes et frontières de suffixe";});
+        r.check("CYBER-EXCEPTION",()->{FilterIndex i=merged();SelfTest.require(i.blocked("safe.bad.example.test")&&i.blocked("sub.safe.bad.example.test")&&i.blocked("bad.example.test")&&!i.blocked("explicit.bad.example.test"));return "Exceptions indépendantes";});
         r.check("CYBER-EXPIRY",()->{SecurityFeedManifest.requireFresh(200,100);rejects(()->SecurityFeedManifest.requireFresh(200,200));return "Expiration refusée";});
         r.check("CYBER-CACHE",()->{
             AtomicReference<SecurityRulePublication.State> state=new AtomicReference<>(SecurityRulePublication.State.plain(new FilterIndex(Collections.emptySet(),Collections.emptySet()),true,false));
@@ -106,7 +106,7 @@ final class CyberSelfTest {
             SecurityFeedRefresh stage=staged();FilterIndex before=stage.active();
             rejects(()->stage.refresh(new ByteArrayInputStream(f.body){@Override public void close()throws IOException{throw new IOException("Synthetic close failure");}},m.length(),m.digest()));
             SelfTest.require(stage.active()==before);stage.refresh(new ByteArrayInputStream(f.body),m.length(),m.digest());
-            SelfTest.require(stage.active()!=before&&stage.active().blocked("bad.example.test")&&stage.active().blocked("ads.example.test")&&!stage.active().blocked("safe.bad.example.test"));
+            SelfTest.require(stage.active()!=before&&stage.active().blocked("bad.example.test")&&stage.active().blocked("ads.example.test")&&stage.active().blocked("safe.bad.example.test"));
             return "Nouvel essai en mémoire après échec de fermeture";
         });
         r.check("CYBER-STORE-REOPEN",()->{
@@ -155,13 +155,13 @@ final class CyberSelfTest {
             Set<String> ads=benchmarkDomains("ads"), security=benchmarkDomains("security");
             Set<String> exceptions=Collections.singleton("safe.d0.security.example.test");
             return "rules=4096 exceptions=1 "+SelfTest.benchmark(2,8,()->{
-                FilterIndex index=SecurityDomainFeed.candidate(ads,exceptions,security);
+                FilterIndex index=SecurityDomainFeed.candidate(ads,Collections.emptySet(),security,exceptions);
                 SelfTest.require(index.denyCount()==4096&&index.allowCount()==1&&index.auditSample());
                 return index.denyCount();
             });
         });
         r.measure("CYBER-BENCH-LOOKUP",()->{
-            FilterIndex index=SecurityDomainFeed.candidate(benchmarkDomains("ads"),Collections.singleton("safe.d0.security.example.test"),benchmarkDomains("security"));
+            FilterIndex index=SecurityDomainFeed.candidate(benchmarkDomains("ads"),Collections.emptySet(),benchmarkDomains("security"),Collections.singleton("safe.d0.security.example.test"));
             return "rules=4096 exceptions=1 decisions_per_sample=4 "+SelfTest.benchmark(128,1024,()->{
                 SelfTest.require(index.blocked("sub.d2047.ads.example.test")&&index.blocked("d1024.security.example.test")&&!index.blocked("safe.d0.security.example.test")&&!index.blocked("unrelated.example.test"));
                 return 2;

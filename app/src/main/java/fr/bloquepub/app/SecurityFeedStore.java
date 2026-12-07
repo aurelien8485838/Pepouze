@@ -10,31 +10,44 @@ import java.util.Set;
 
 /** Experimental single-source store. Exclusive writer per private directory; no VPN activation. */
 final class SecurityFeedStore {
-    private static final int MAGIC = 0x50534631;
+    private static final int SECURITY_MAGIC = 0x50534631, ADVERTISING_MAGIC = 0x50414631;
     private final Path directory, state;
+    private final SecurityFeedManifest.Family family;
+    private final int magic;
+    private final String prefix;
     private final String source;
     private final PublicKey key;
     interface CommitProbe { void checkpoint(boolean renamed) throws IOException; }
     private final CommitProbe probe;
 
     SecurityFeedStore(Path directory, String source, PublicKey key) throws IOException {
-        this(directory, source, key, renamed -> {});
+        this(directory, source, key, SecurityFeedManifest.Family.SECURITY, renamed -> {});
+    }
+    /** Independent family, file, lock, staging namespace and cryptographic header. */
+    SecurityFeedStore(Path directory,String source,PublicKey key,SecurityFeedManifest.Family family)throws IOException {
+        this(directory,source,key,family,renamed -> {});
     }
 
     // Host fault-injection seam; production constructor uses a no-op probe.
     SecurityFeedStore(Path directory, String source, PublicKey key, CommitProbe probe) throws IOException {
+        this(directory,source,key,SecurityFeedManifest.Family.SECURITY,probe);
+    }
+    private SecurityFeedStore(Path directory,String source,PublicKey key,SecurityFeedManifest.Family family,CommitProbe probe)throws IOException {
         this.probe = java.util.Objects.requireNonNull(probe);
+        this.family=java.util.Objects.requireNonNull(family);
+        this.prefix=family==SecurityFeedManifest.Family.SECURITY?"security":"advertising";
+        this.magic=family==SecurityFeedManifest.Family.SECURITY?SECURITY_MAGIC:ADVERTISING_MAGIC;
         this.directory = directory.toRealPath();
         if (!Files.isDirectory(this.directory)) throw new IOException("Invalid security directory");
-        this.state = this.directory.resolve("security-feed.bin");
+        this.state = this.directory.resolve(prefix+"-feed.bin");
         this.source = source;
         this.key = key;
     }
 
     private static final class Record {
         final SecurityFeedManifest manifest;
-        final Set<String> domains;
-        Record(SecurityFeedManifest manifest, Set<String> domains) { this.manifest = manifest; this.domains = domains; }
+        final Set<String> domains, exact;
+        Record(SecurityFeedManifest manifest, Set<String> domains, Set<String> exact) { this.manifest = manifest; this.domains = domains; this.exact=exact; }
     }
 
     /** Read even an expired authenticated record to retain its rollback floor. */
@@ -43,28 +56,32 @@ final class SecurityFeedStore {
         try { raw = Files.newInputStream(state, LinkOption.NOFOLLOW_LINKS); }
         catch (NoSuchFileException e) { return null; }
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(raw))) {
-            if (in.readInt() != MAGIC) throw new IOException("Invalid security store format");
+            if (in.readInt() != magic) throw new IOException("Invalid security store format");
             long sequence = in.readLong(), expires = in.readLong();
             int length = in.readInt();
             byte[] digest = new byte[32]; in.readFully(digest);
             int sigLength = in.readUnsignedShort();
             if (sigLength == 0 || sigLength > 512) throw new IOException("Invalid stored signature length");
             byte[] signature = new byte[sigLength]; in.readFully(signature);
-            SecurityFeedManifest m = SecurityFeedManifest.verify(source, key, 0, 0, source,
+            SecurityFeedManifest m = SecurityFeedManifest.verify(family, source, key, 0, 0, source,
                     sequence, expires, length, digest, signature);
             byte[] body = new byte[m.length()]; in.readFully(body);
             if (in.read() != -1) throw new IOException("Trailing security store data");
             // Reuse the parsed, immutable set; do not retain the body or parse it twice.
-            return new Record(m, validateBody(m, body));
+            return validateBody(m, body);
         }
     }
 
-    private static Set<String> validateBody(SecurityFeedManifest m, byte[] body) throws IOException {
+    private static Record validateBody(SecurityFeedManifest m, byte[] body) throws IOException {
         try {
             if (body.length != m.length() || !MessageDigest.isEqual(m.digest(), MessageDigest.getInstance("SHA-256").digest(body)))
                 throw new IOException("Invalid stored security feed");
         } catch (NoSuchAlgorithmException e) { throw new IOException(e); }
-        return SecurityDomainFeed.read(new ByteArrayInputStream(body));
+        if(m.family()==SecurityFeedManifest.Family.ADVERTISING){
+            ScopedAdvertisingFeed.Parsed parsed=ScopedAdvertisingFeed.signed(body);
+            return new Record(m,parsed.suffix,parsed.exact);
+        }
+        return new Record(m,SecurityDomainFeed.read(new ByteArrayInputStream(body)),java.util.Collections.emptySet());
     }
 
     synchronized long floor() throws IOException {
@@ -74,28 +91,58 @@ final class SecurityFeedStore {
 
     static final class Snapshot {
         final SecurityFeedManifest manifest;
-        final Set<String> domains;
-        private Snapshot(SecurityFeedManifest manifest, Set<String> domains) {
-            this.manifest = manifest; this.domains = domains;
+        final Set<String> domains, exact;
+        private Snapshot(SecurityFeedManifest manifest, Set<String> domains, Set<String> exact) {
+            this.manifest = manifest; this.domains = domains; this.exact=exact;
         }
+    }
+
+    /** Authenticated record, even if expired; never a proof of current protection.
+     * Only the coordinator may use this for comparing a renewal declaration. */
+    synchronized SecurityFeedManifest authenticatedManifest() throws IOException {
+        Record record = read();
+        return record==null?null:record.manifest;
     }
 
     synchronized Snapshot snapshot(long now) throws IOException {
         Record record = read();
         if (record == null) throw new IOException("No fresh security feed");
         SecurityFeedManifest.requireFresh(record.manifest.expires(),now);
-        return new Snapshot(record.manifest, record.domains);
+        return new Snapshot(record.manifest, record.domains, record.exact);
     }
 
     synchronized Set<String> load(long now) throws IOException {
-        return snapshot(now).domains;
+        Snapshot snapshot=snapshot(now);
+        if(!snapshot.exact.isEmpty())throw new IOException("Scoped record requires scoped snapshot");
+        return snapshot.domains;
     }
 
     synchronized void commit(long now, long sequence, long expires, byte[] digest, byte[] signature, byte[] body) throws IOException {
-        try (FileChannel channel = FileChannel.open(directory.resolve("security-feed.lock"),
+        try (FileChannel channel = FileChannel.open(directory.resolve(prefix+"-feed.lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
              FileLock lock = acquire(channel)) {
-            commitLocked(now, sequence, expires, digest, signature, body);
+            commitLocked(now, sequence, expires, digest, signature, body, floor());
+        }
+    }
+
+    /** Offline migration only. Both keys must originate from local approved configuration.
+     * Authenticate the old record to preserve its sequence, then accept only the new key.
+     * No fallback to the old key for ordinary loading or updates. */
+    synchronized void migrateFrom(PublicKey previousKey, long now, long sequence, long expires,
+                                  byte[] digest, byte[] signature, byte[] body) throws IOException {
+        if (!(previousKey instanceof java.security.interfaces.RSAPublicKey) ||
+                !(key instanceof java.security.interfaces.RSAPublicKey) ||
+                ((java.security.interfaces.RSAPublicKey)previousKey).getModulus().equals(
+                        ((java.security.interfaces.RSAPublicKey)key).getModulus()))
+            throw new IOException("Invalid rotation keys");
+        RuleParser.checkInterrupted();
+        try (FileChannel channel = FileChannel.open(directory.resolve(prefix+"-feed.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             FileLock lock = acquire(channel)) {
+            SecurityFeedStore previous = new SecurityFeedStore(directory, source, previousKey,family);
+            Record record = previous.read();
+            if (record == null) throw new IOException("Missing previous authenticated record");
+            commitLocked(now, sequence, expires, digest, signature, body, record.manifest.sequence());
         }
     }
 
@@ -107,27 +154,27 @@ final class SecurityFeedStore {
         throw new IOException("Security store busy");
     }
 
-    private void commitLocked(long now, long sequence, long expires, byte[] digest, byte[] signature, byte[] body) throws IOException {
+    private void commitLocked(long now, long sequence, long expires, byte[] digest, byte[] signature, byte[] body, long rollbackFloor) throws IOException {
         if (body == null || body.length == 0 || body.length > SecurityDomainFeed.MAX_BYTES ||
                 digest == null || digest.length != 32 || signature == null || signature.length == 0 || signature.length > 512)
             throw new IOException("Invalid security record");
         byte[] content = body.clone(), hash = digest.clone(), sig = signature.clone();
         SecurityFeedManifest.requireFresh(expires,now);
-        SecurityFeedManifest m = SecurityFeedManifest.verify(source, key, floor(), now, source,
+        SecurityFeedManifest m = SecurityFeedManifest.verify(family, source, key, rollbackFloor, now, source,
                 sequence, expires, content.length, hash, sig);
         validateBody(m, content);
         RuleParser.checkInterrupted();
         // All cooperating writers hold the same persistent lock file. Never unlink it.
-        try (DirectoryStream<Path> stages = Files.newDirectoryStream(directory, "security-stage-*.tmp")) {
+        try (DirectoryStream<Path> stages = Files.newDirectoryStream(directory, prefix+"-stage-*.tmp")) {
             for (Path stage : stages) {
                 RuleParser.checkInterrupted();
                 if (Files.isRegularFile(stage, LinkOption.NOFOLLOW_LINKS)) Files.deleteIfExists(stage);
             }
         }
-        Path temporary = Files.createTempFile(directory, "security-stage-", ".tmp");
+        Path temporary = Files.createTempFile(directory, prefix+"-stage-", ".tmp");
         try {
             try (FileOutputStream stream = new FileOutputStream(temporary.toFile()); DataOutputStream out = new DataOutputStream(stream)) {
-                out.writeInt(MAGIC); out.writeLong(sequence); out.writeLong(expires); out.writeInt(content.length);
+                out.writeInt(magic); out.writeLong(sequence); out.writeLong(expires); out.writeInt(content.length);
                 out.write(hash); out.writeShort(sig.length); out.write(sig); out.write(content);
                 out.flush(); stream.getFD().sync();
             }

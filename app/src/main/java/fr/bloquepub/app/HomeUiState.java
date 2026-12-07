@@ -35,6 +35,24 @@ enum HomeUiState {
         }
     }
 
+    /** The tunnel being READY is necessary but not sufficient for an affirmative summary. */
+    enum Coverage { UNCONFIRMED, BOTH, PARTIAL, NONE }
+    Coverage coverage(boolean settled, boolean loaded, boolean advertising, boolean security) {
+        if(!full()||!settled||!loaded)return Coverage.UNCONFIRMED;
+        if(advertising&&security)return Coverage.BOTH;
+        if(advertising||security)return Coverage.PARTIAL;
+        return Coverage.NONE;
+    }
+    Tone displayTone(Coverage coverage) {
+        if(!full())return tone();
+        switch(coverage){
+            case BOTH:return Tone.ACTIVE;
+            case PARTIAL:return Tone.WARNING;
+            case NONE:return Tone.PAUSED;
+            default:return Tone.INFO;
+        }
+    }
+
     boolean full() { return this == ACTIVE; }
     boolean warning() { return this == DNS_OUTAGE || this == DNS_OUTAGE_UDP_ONLY || this == DEGRADED || this == INCIDENT; }
 }

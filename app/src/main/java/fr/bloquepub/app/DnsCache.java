@@ -32,6 +32,8 @@ public final class DnsCache {
     public synchronized void clear(){entries.clear();bytes=0;}
     public synchronized int size(){return entries.size();}
     private void remove(Key k){Entry e=entries.remove(k);if(e!=null)bytes-=e.size;}
+    /** A higher-level DNS policy rejected a cached/raw reply. Drop only this query. */
+    synchronized void discard(byte[] q){if(q!=null&&q.length>=17&&q.length<=271)remove(new Key(q,false));}
     public synchronized byte[] get(byte[] q){return get(q,null);}
     synchronized byte[] get(byte[] q,NetworkDiagnostics diagnostics){
         // Every stored key has passed eligibleQuestion and owns its wire bytes.

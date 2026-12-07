@@ -23,6 +23,12 @@ final class ExperimentalFeedBootstrap {
         }
     }
     static RuleRuntime create(Path directory, Assets assets, LongSupplier clock)throws IOException {
+        return create(directory,assets,clock,true);
+    }
+    static RuleRuntime create(Path directory, Assets assets, LongSupplier clock,boolean enabled)throws IOException {
+        return create(directory,assets,clock,enabled,true);
+    }
+    static RuleRuntime create(Path directory, Assets assets, LongSupplier clock,boolean enabled,boolean advertising)throws IOException {
         Files.createDirectories(directory);
         final PublicKey key;
         try {key=KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(read(assets,"experimental-public.der",1024)));}
@@ -32,6 +38,8 @@ final class ExperimentalFeedBootstrap {
             return read(assets,"experimental-domains.txt",m.length());
         };
         RuleRuntime runtime=new RuleRuntime(directory,SOURCE,ENDPOINT,key,clock,local);
+        runtime.initializeSecurityChoice(enabled);
+        runtime.initializeAdvertisingChoice(advertising);
         // Seed only an empty store; never overwrite or reset a persisted rollback floor.
         try {
             SecurityFeedStore store=new SecurityFeedStore(directory,SOURCE,key);

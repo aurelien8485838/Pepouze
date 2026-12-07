@@ -80,30 +80,25 @@ class UiPolicy(unittest.TestCase):
         for marker in ('!running&&!preparingReport&&pendingExport==null','reportAvailability.setVisibility(enabled?View.GONE:View.VISIBLE)','running?R.string.ui_audit_wait_tests','preparingReport?R.string.ui_audit_wait_preparation:R.string.ui_audit_wait_destination'):
             self.assertIn(marker,state)
 
-    def test_appearance_is_local_and_shared_by_both_activities(self):
-        pref=source('AppearancePreferences')
-        self.assertIn('getSharedPreferences("pepouz_appearance",Context.MODE_PRIVATE)',pref)
-        self.assertIn('putString("mode",mode.name()).apply()',pref)
-        self.assertIn('catch(ClassCastException e){return AppearanceMode.SYSTEM;}',pref)
-        base=source('SecurityDiagnosticActivity').split('void attachBaseContext(Context base)',1)[1].split('private boolean securityResumed',1)[0]
-        for token in ('AppearancePreferences.read(base)','mode!=AppearanceMode.SYSTEM','override.uiMode=mode.uiMode(','applyOverrideConfiguration(override)'):
-            self.assertIn(token,base)
+    def test_system_theme_is_shared_and_legacy_override_is_inactive(self):
+        base=source('SecurityDiagnosticActivity')
+        main=source('MainActivity')
         for name in ('MainActivity','TestCenterActivity'):
             self.assertIn('extends SecurityDiagnosticActivity',source(name))
-        self.assertNotIn('setApplicationNightMode',pref+base)
-        self.assertNotIn('setNightMode',pref+base)
+        for forbidden in ('AppearancePreferences.read(', 'AppearancePreferences.write(', 'applyOverrideConfiguration(', 'setApplicationNightMode(', 'setNightMode(', 'chooseAppearance(', 'R.string.ui_appearance_title'):
+            self.assertNotIn(forbidden,base+main+source('TestCenterActivity'))
 
-    def test_appearance_explicit_apply_and_restore(self):
+    def test_portrait_preference_without_disabling_configuration_recreation(self):
+        ns='{http://schemas.android.com/apk/res/android}'
+        activities=ET.parse(MAIN/'AndroidManifest.xml').getroot().find('application').findall('activity')
+        for activity in activities:
+            self.assertEqual(activity.get(ns+'screenOrientation'),'portrait')
+            self.assertIsNone(activity.get(ns+'configChanges'))
         main=source('MainActivity')
-        choose=main.split('private void chooseAppearance()',1)[1].split('private void openNotificationSettings()',1)[0]
-        self.assertIn('setSingleChoiceItems',choose)
-        self.assertIn('setNegativeButton(android.R.string.cancel,null)',choose)
-        self.assertIn('if(next==AppearancePreferences.read(this))return;',choose)
-        self.assertLess(choose.index('setPositiveButton'),choose.index('AppearancePreferences.write(this,next)'))
-        self.assertLess(choose.index('AppearancePreferences.write(this,next)'),choose.index('recreate()'))
         self.assertIn('out.putString("main_tab",selectedTab.name())',main)
         self.assertIn('MainTab.restore(b==null?null:b.getString("main_tab"))',main)
-        self.assertNotIn('DnsVpn.',choose)
+        self.assertIn('if(restore!=null&&selectedTab==MainTab.SETTINGS',main)
+        self.assertIn('restore.matches(saved,Rules.currentExceptionEdit())',main)
 
     def test_native_dialog_theme_in_all_activity_variants(self):
         expected = {'android:alertDialogTheme':'@style/PepouzDialogTheme',
@@ -261,8 +256,8 @@ class UiPolicy(unittest.TestCase):
     def test_plain_language_keeps_protection_limits(self):
         strings={x.attrib['name']: x.text or '' for x in ET.parse(RES/'values/strings.xml').getroot().findall('string')}
         self.assertEqual(strings['protection_active'], 'Filtrage DNS actif')
-        self.assertEqual(strings['protection_inactive'], 'Filtrage DNS inactif')
-        self.assertIn('Activité, puis Diagnostic réseau',strings['brand_error_detail'])
+        self.assertEqual(strings['protection_inactive'], 'Protection arrêtée')
+        self.assertIn('Réglages avancés et Activité et diagnostics',strings['brand_error_detail'])
         self.assertIn('applications exclues',strings['brand_active_detail'])
         for key in ('dns_outage_udp_detail','tcp_degraded_detail'):
             self.assertIn('UDP',strings[key]);self.assertIn('TCP',strings[key]);self.assertIn('réactivez',strings[key])
@@ -294,7 +289,11 @@ class UiPolicy(unittest.TestCase):
     def test_security_status_distinct_from_tunnel(self):
         s=source('MainActivity')
         self.assertIn('securityStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)',s)
-        self.assertIn('setIfChanged(securityStatus,Rules.current().homeProtectionText(state.full()))',s)
+        self.assertIn('Rules.ChoiceView choiceView=Rules.choiceView(this);',s)
+        self.assertIn('SecurityRulePublication.State actualSecurity=choiceView.actual;',s)
+        self.assertIn('setIfChanged(securityStatus,securityMessage)',s)
+        self.assertIn('full&&settled?R.string.ui_cyber_on:R.string.ui_cyber_unconfirmed',s)
+        self.assertIn('setIfChanged(protectionSecurity,actualSecurity.homeProtectionText(full&&choiceView.stable&&!securityPending&&!securityWriteFailed&&!securityBusy))',s)
         self.assertIn('R.string.ui_security_status',s)
         self.assertIn('protection==Protection.ACTIVE&&!tunnelReady',source('SecurityRulePublication'))
     def test_shared_security_diagnostics_entry_points(self):
@@ -356,7 +355,7 @@ class UiPolicy(unittest.TestCase):
         for marker in ('surface.setStroke(dp(c, 1), outline)','setBackground(surface)','lp.bottomMargin = dp(c, CARD_GAP_DP)','surface.setColor(getContext().getColor(color))'):
             self.assertIn(marker,card)
         self.assertNotIn('setOnClickListener',card)
-        self.assertEqual(home.count('BrandUi.card(l,R.color.pepouze_surface)'),3)
+        self.assertEqual(home.count('BrandUi.card(l,R.color.pepouze_surface)'),1)
         self.assertIn('body = card(parent, R.color.pepouze_surface)',s)
         self.assertIn('if(heroBackground!=bg){hero.setSurfaceColor(bg);protectionCard.setSurfaceColor(bg);heroBackground=bg;}',home)
         self.assertNotIn('hero.setBackground(',home)
@@ -407,13 +406,14 @@ class UiPolicy(unittest.TestCase):
                 self.assertGreaterEqual(contrast(p[fg],p[bg]),4.5,(folder,fg,bg))
     def test_home_sections_ordered(self):
         s=source('MainActivity')
-        positions=[s.index(marker) for marker in ('BrandUi.heading(l,R.string.ui_activity)','BrandUi.heading(protection,R.string.ui_tab_protection)','BrandUi.heading(protection,R.string.ui_filter_settings)','BrandUi.heading(activity,R.string.ui_tab_activity)','BrandUi.heading(activity,R.string.ui_diagnostics)','BrandUi.heading(preferences,R.string.ui_tab_settings)','BrandUi.heading(preferences,R.string.ui_updates)','settings=new BrandUi.Section(preferences,R.string.ui_limits')]
+        positions=[s.index(marker) for marker in ('hero=BrandUi.card(l,','BrandUi.heading(protection,R.string.ui_tab_protection)','BrandUi.heading(protection,R.string.ui_filter_settings)','BrandUi.heading(activity,R.string.ui_tab_activity)','BrandUi.heading(activity,R.string.ui_diagnostics)','BrandUi.heading(preferences,R.string.ui_tab_settings)','settings=new BrandUi.Section(preferences,R.string.ui_settings_about_title','BrandUi.heading(advanced,R.string.ui_updates)')]
         self.assertEqual(positions,sorted(positions))
     def test_status_announcement_only_when_changed(self):
         s=source('MainActivity')
-        self.assertEqual(s.count('ACCESSIBILITY_LIVE_REGION_POLITE'),6)
+        self.assertEqual(s.count('ACCESSIBILITY_LIVE_REGION_POLITE'),11)
+        self.assertIn('appExclusionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)',s)
         self.assertIn('if(exceptionStatus.getVisibility()!=exceptionVisibility)',s)
-        for view in ('protectionTitle','protectionSecurity'):
+        for view in ('protectionTitle','protectionSecurity','securityCommandStatus','advertisingStatus','homeAdvertisingStatus'):
             self.assertIn(view+'.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)',s)
             self.assertIn('setIfChanged('+view+',',s)
         self.assertIn('securityStatus.setAccessibilityLiveRegion',s)
@@ -429,12 +429,12 @@ class UiPolicy(unittest.TestCase):
         self.assertNotIn('s.setContentDescription(MANUAL[i])',s)
     def test_install_handoff_guard(self):
         s=source('MainActivity').split('private void installUpdate()',1)[1]
-        for marker in ('if(checkingInstall)return','Updates.ready(app)','if(isFinishing()||isDestroyed())return','if(!resumed)return','Intent.FLAG_GRANT_READ_URI_PERMISSION'):
+        for marker in ('if(checkingInstall)return','Updates.verifiedUri(app)','if(isFinishing()||isDestroyed())return','if(!resumed)return','Intent.FLAG_GRANT_READ_URI_PERMISSION'):
             self.assertIn(marker,s)
         self.assertLess(s.index('if(!resumed)return'),s.index('startActivity('))
     def test_release_and_resources(self):
         workflow=(ROOT/'.github/workflows/android.yml').read_text()
-        self.assertIn('branches: [codex/experimental-dns-21f23]',workflow)
+        self.assertIn('branches: [codex/experimental-dns-21f23, codex/jalon-1-21f119]',workflow)
         self.assertIn('python3 scripts/test-ui-policy.py',workflow)
         self.assertIn('if: ${{ false }}',workflow)
         strings={x.get('name'):x.text for x in ET.parse(RES/'values/strings.xml').getroot()}
@@ -462,7 +462,7 @@ class UiPolicy(unittest.TestCase):
     def test_settings_disclosure_preserves_actions(self):
         s=source('MainActivity')
         self.assertIn('LinearLayout options=settings.body',s)
-        for target,action in (('exclusionsCard','this::exceptions'),('exclusionsCard','this::appExceptions'),('deviceCard','this::deviceSecurity'),('diagnosticCard','this::diagnostic'),('testsCard','this::openTests'),('updatesCard','RefreshJob.manual(this)'),('notificationCard','this::openNotificationSettings')):
+        for target,action in (('preferences','this::exceptions'),('exclusionsCard','this::appExceptions'),('deviceCard','this::deviceSecurity'),('diagnosticCard','this::diagnostic'),('testsCard','this::openTests'),('updatesCard','RefreshJob.manual(this)'),('notificationCard','this::openNotificationSettings')):
             self.assertTrue(any('button('+target+',' in line and action in line for line in s.splitlines()),(target,action))
         for marker in ('RefreshJob.manual(this)','this::exceptions','this::appExceptions','Settings.ACTION_VPN_SETTINGS','Settings.ACTION_APP_NOTIFICATION_SETTINGS','this::diagnostic','TestCenterActivity.class','R.string.brand_limits'):
             self.assertIn(marker,s)
@@ -471,36 +471,64 @@ class UiPolicy(unittest.TestCase):
         self.assertIn('settings.setExpanded(b.getBoolean("settings_open"))',s)
     def test_settings_cards_and_notification_failure(self):
         s=source('MainActivity')
-        page=s.split('BrandUi.heading(preferences,R.string.ui_tab_settings)',1)[1].split('addNavigation(root)',1)[0]
-        for marker in ('updatesCard','notificationCard','privacyCard','aboutCard','R.string.ui_settings_privacy_help','BuildConfig.VERSION_NAME','R.string.brand_slogan'):
+        page=s.split('BrandUi.heading(preferences,R.string.ui_tab_settings)',1)[1].split('if(b!=null){',1)[0]
+        for marker in ('updatesCard','notificationCard','settings.body','R.string.ui_settings_privacy_help','BuildConfig.VERSION_NAME','R.string.brand_slogan','R.string.brand_limits'):
             self.assertIn(marker,page)
         self.assertIn('settingsInstall=button(updatesCard',page)
         method=s.split('private void openNotificationSettings(){',1)[1].split('private void openVpnSettings',1)[0]
         for marker in ('Settings.ACTION_APP_NOTIFICATION_SETTINGS','Settings.EXTRA_APP_PACKAGE,getPackageName()','ActivityNotFoundException|SecurityException','R.string.ui_settings_notifications_failed'):
             self.assertIn(marker,method)
 
+    def test_settings_are_minimal_and_advertising_exception_scope_preserved(self):
+        s=source('MainActivity')
+        page=s.split('BrandUi.heading(preferences,R.string.ui_tab_settings)',1)[1].split('if(b!=null){',1)[0]
+        for marker in ('button(preferences,getString(R.string.ui_domains),this::exceptions', 'settings=new BrandUi.Section(preferences,R.string.ui_settings_about_title', 'advancedSettings=new BrandUi.Section(preferences,R.string.ui_advanced_settings'):
+            self.assertIn(marker,page)
+        self.assertEqual(s.count('this::exceptions'),1)
+        self.assertLess(page.index('this::exceptions'),page.index('settings=new BrandUi.Section'))
+        self.assertLess(page.index('settings=new BrandUi.Section'),page.index('advancedSettings=new BrandUi.Section'))
+        self.assertIn('protectionHelp(options,R.string.ui_settings_privacy_help)',page)
+        self.assertIn('protectionHelp(options,R.string.brand_limits)',page)
+        editor=s.split('private void openExceptions(',1)[1].split('private void appExceptions()',1)[0]
+        self.assertIn('selectedTab!=MainTab.SETTINGS',editor)
+        self.assertEqual(editor.count('getString(R.string.ui_protection_domains_help)'),2)
+        strings={x.get('name'):x.text for x in ET.parse(RES/'values/strings.xml').getroot()}
+        self.assertEqual(strings['ui_advanced_settings'],'Assistance et outils techniques')
+        self.assertEqual(strings['ui_domains'],'Sites autorisés')
+
     def test_protection_grouping_and_warning_priority(self):
         s=source('MainActivity')
         page=s.split('BrandUi.heading(protection,R.string.ui_tab_protection)',1)[1].split('BrandUi.heading(activity',1)[0]
-        for marker in ('BrandUi.card(protection,R.color.pepouze_surface)','ui_protection_cyber_help','ui_protection_device_help','ui_protection_domains_help','ui_protection_apps_help','vpnDetails.body,R.string.brand_limits','this::openVpnSettings'):
+        for marker in ('BrandUi.card(protection,R.color.pepouze_surface)','ui_protection_cyber_help','ui_protection_device_help','ui_protection_apps_help','vpnDetails.body,R.string.brand_limits','this::openVpnSettings'):
             self.assertIn(marker,page)
         self.assertLess(page.index('protection.addView(protectionException)'),page.index('BrandUi.heading(protection,R.string.ui_security_status)'))
     def test_protection_confirmation_and_native_consent(self):
-        s=source('MainActivity').split('private void toggleVpn()',1)[1].split('private void startVpn()',1)[0]
-        self.assertEqual(s.count('stopService('),1)
-        self.assertLess(s.index('ui_protection_pause_detail'),s.index('stopService('))
+        main=source('MainActivity')
+        s=main.split('private void toggleVpn()',1)[1].split('private boolean deliverChoice()',1)[0]
+        self.assertLess(s.index('ui_protection_pause_detail'),s.index('AutoStart.pause(this)'))
         self.assertIn('if(!protectionActionAvailable()||!(DnsVpn.active||DnsVpn.recovering))return;',s)
         self.assertIn('if(permission==null){startVpn();return;}',s)
         self.assertLess(s.index('ui_protection_permission_detail'),s.index('startActivityForResult(current,10)'))
         self.assertIn('if(!protectionActionAvailable()||DnsVpn.active||DnsVpn.recovering)return;',s)
         self.assertEqual(s.count('setNegativeButton(android.R.string.cancel,null)'),2)
+        stop=main.split('private void stopDurably()',1)[1].split('private void startVpn()',1)[0]
+        self.assertIn('selectedTab!=MainTab.SETTINGS||!advancedSettings.isExpanded()',stop)
+        self.assertLess(stop.index('setPositiveButton'),stop.index('AutoStart.remember(this,false)'))
+        self.assertIn('button(advanced,getString(R.string.ui_stop_durable),this::stopDurably',main)
+        self.assertIn('temporaryPause?R.string.ui_resume_now',main)
+        self.assertIn('DnsVpn.lockdownNow()',s)
+        self.assertIn('DnsVpn.lockdownNow()',stop)
 
-    def test_four_native_destinations_and_state_restoration(self):
-        s=source('MainActivity'); nav=source('BrandUi').split('static Button navigationButton(',1)[1].split('static final class Section',1)[0]
-        for marker in ('root.addView(host,new LinearLayout.LayoutParams(-1,0,1f))','root.addView(nav,new LinearLayout.LayoutParams(-1,-2))','for(MainTab tab:MainTab.values())','pages[selectedTab.ordinal()].setVisibility(View.GONE)','pages[next.ordinal()].setVisibility(View.VISIBLE)','tabs[selectedTab.ordinal()].setSelected(false)','tabs[next.ordinal()].setSelected(true)','MainTab.restore(b==null?null:b.getString("main_tab"))','out.putString("main_tab",selectedTab.name())','if(next==selectedTab)return','else super.onBackPressed()'):
+    def test_two_primary_destinations_and_nested_state_restoration(self):
+        s=source('MainActivity')
+        for marker in ('root.addView(host,new LinearLayout.LayoutParams(-1,0,1f))','addPageNavigation(l,R.string.ui_tab_settings,R.drawable.ic_pepouze_settings,MainTab.SETTINGS,Gravity.END)','addPageNavigation(preferences,R.string.ui_back,0,MainTab.HOME,Gravity.START)','addPageNavigation(protection,R.string.ui_back,0,MainTab.SETTINGS,Gravity.START)','addPageNavigation(activity,R.string.ui_back,0,MainTab.SETTINGS,Gravity.START)','pages[selectedTab.ordinal()].setVisibility(View.GONE)','pages[next.ordinal()].setVisibility(View.VISIBLE)','MainTab.restore(b==null?null:b.getString("main_tab"))','out.putString("main_tab",selectedTab.name())','if(next==selectedTab)return','else super.onBackPressed()'):
             self.assertIn(marker,s)
-        for marker in ('b.setText(label)','b.setSingleLine(false)','b.setMinHeight(dp(c,48))','android.R.attr.state_selected','android.R.attr.state_focused','normal.setStroke(dp(c,1),selectedInk)','new LinearLayout.LayoutParams(0,-2,1f)','b.setCompoundDrawablesRelativeWithIntrinsicBounds(0,icon,0,0)'):
+        for forbidden in ('root.addView(nav,','tabs[','BrandUi.navigationButton(','addNavigation(root)'):
+            self.assertNotIn(forbidden,s)
+        nav=s.split('private void addPageNavigation(',1)[1].split('private void selectTab(',1)[0]
+        for marker in ('button(page,getString(label),()->selectTab(target),icon,false)','action.setMinimumWidth(dp(48))','action.setMinWidth(dp(48))','new LinearLayout.LayoutParams(-2,-2)','lp.gravity=gravity'):
             self.assertIn(marker,nav)
+        self.assertIn('BUTTON_MIN_HEIGHT_DP = 52',source('BrandUi'))
         ids={x.get('name') for x in ET.parse(RES/'values/ids.xml').getroot()}
         strings={x.get('name'):x.text for x in ET.parse(RES/'values/strings.xml').getroot()}
         for tab,resource,label in (('HOME','ui_scroll','Accueil'),('PROTECTION','ui_scroll_protection','Protection'),('ACTIVITY','ui_scroll_activity','Activité'),('SETTINGS','ui_scroll_settings','Réglages')):
@@ -522,15 +550,44 @@ class UiPolicy(unittest.TestCase):
         s=source('MainActivity')
         self.assertEqual(s.count('this::toggleVpn'),2)
         self.assertEqual(s.count('this::installUpdate'),2)
-        for marker in ('setIfChanged(protectionTitle,title)','setIfChanged(protectionDetail,description)','setIfChanged(protectionSecurity,securityStatus.getText())','protectionException.setVisibility(exceptionVisibility)','setIfChanged(protectionToggle,toggle.getText())','setIfChanged(activityCount,count.getText())','setIfChanged(activityScope,sessionScope.getText())','settingsInstall.setVisibility(visibility)','updateInstallControl(install);updateInstallControl(settingsInstall)','if(checkingInstall)return;'):
+        for marker in ('setIfChanged(protectionTitle,title)','setIfChanged(protectionDetail,description)','setIfChanged(protectionSecurity,actualSecurity.homeProtectionText(full&&choiceView.stable&&!securityPending&&!securityWriteFailed&&!securityBusy))','protectionException.setVisibility(exceptionVisibility)','setIfChanged(protectionToggle,toggle.getText())','setIfChanged(activityCount,blocked<0?getString(R.string.ui_count_missing):getString(R.string.ui_count_value,blocked))','setIfChanged(activityScope,blocked<0?R.string.ui_no_tunnel:active?R.string.ui_current_tunnel:R.string.ui_last_tunnel)','settingsInstall.setVisibility(visibility)','updateInstallControl(install);updateInstallControl(settingsInstall)','if(checkingInstall)return;'):
             self.assertIn(marker,s)
         self.assertEqual(s.count('activityStats.blockedForUi()'),1)
-        self.assertEqual(s.count('Updates.ready(app)'),1)
+        self.assertEqual(s.count('Updates.verifiedUri(app)'),1)
 
     def test_ready_only_mint_and_noncolor_state(self):
         s=source('MainActivity')
-        for marker in ('HomeUiState.resolve(active,recovering,tcp,!error.isEmpty(),DnsVpn.dnsOutage)','boolean full=state.full()','full?R.color.pepouze_primarycontainer:R.color.pepouze_surface','switch(state.tone())','case DNS_OUTAGE: title=R.string.dns_outage','case DNS_OUTAGE_UDP_ONLY: title=R.string.dns_outage_udp_only','case DEGRADED: title=R.string.tcp_degraded','case INCIDENT: title=R.string.error_title','case TRANSITION: title=R.string.ui_transition','setIfChanged(status,title)'):
+        for marker in ('HomeUiState.resolve(active,recovering,tcp,!error.isEmpty(),DnsVpn.dnsOutage)','boolean full=state.full()','both?R.color.pepouze_primarycontainer:R.color.pepouze_surface','switch(state.displayTone(coverage))','case DNS_OUTAGE: title=R.string.dns_outage','case DNS_OUTAGE_UDP_ONLY: title=R.string.dns_outage_udp_only','case DEGRADED: title=R.string.tcp_degraded','case INCIDENT: title=R.string.error_title','case TRANSITION: title=R.string.ui_transition','setIfChanged(status,title)'):
             self.assertIn(marker,s)
+    def test_master_v1_registry(self):
+        with (ROOT/'docs/codex/CONFORMITE-V1.0.tsv').open(encoding='utf-8',newline='') as f:
+            entries=list(csv.DictReader(f,delimiter='\t'))
+        self.assertEqual([x['id'] for x in entries],[f'Q{i:02}' for i in range(1,95)]+[f'A{i:02}' for i in range(1,19)])
+        for entry in entries:
+            self.assertTrue(entry['decision_validee'] and entry['preuve_source_21f39_ou_ecart'])
+            self.assertIn(entry['statut_21f39'],'PMEV')
+            self.assertIn(entry['statut_21f40'],'PMEV')
+        self.assertIn('CAHIER-DES-CHARGES-V1.0.md',(ROOT/'AGENTS.md').read_text())
+        self.assertIn('CAHIER-DES-CHARGES-V1.0.md',(ROOT/'docs/codex/FEUILLE-DE-ROUTE.md').read_text())
+
+    def test_master_v1_full_state_and_public_exception_scope(self):
+        strings={x.get('name'):x.text for x in ET.parse(RES/'values/strings.xml').getroot() if x.tag=='string'}
+        self.assertEqual(strings['ui_filters_active'],'Vous êtes protégé')
+        self.assertIn('Cette exception ne modifie pas les règles de sécurité',strings['ui_protection_domains_help'])
+        s=source('MainActivity')
+        self.assertEqual(s.count('R.string.ui_filters_active'),1)
+        self.assertIn('case BOTH:title=R.string.ui_filters_active;break;',s)
+        self.assertIn('int layerVisibility=both||temporaryPause?View.GONE:View.VISIBLE;',s)
+        self.assertIn('both&&!excludedApps&&!securityExceptionsApplied||coverage==HomeUiState.Coverage.PARTIAL',s)
+        self.assertIn('boolean excludedApps=DnsVpn.excludedAppsApplied;',s)
+        vpn=source('DnsVpn')
+        self.assertLess(vpn.index('b.addDisallowedApplication(pkg);userExclusion=true;'),vpn.index('tun=b.establish()'))
+        self.assertLess(vpn.index('tun=b.establish()'),vpn.index('excludedAppsApplied=userExclusion;'))
+        self.assertLess(vpn.index('excludedAppsApplied=userExclusion;'),vpn.index('recovering=false;active=true;'))
+        self.assertIn('active=false;dnsOutage=false;resolver=null;excludedAppsApplied=false;',vpn)
+        for view in ('securityStatus','homeAdvertisingStatus'):
+            self.assertIn(f'{view}.setVisibility(layerVisibility)',s)
+
     def test_semantic_status_contrasts(self):
         expected={'warning_ink','warning_fill','info_ink','info_fill','error_fill'}
         for folder in ('values','values-night'):
@@ -616,16 +673,19 @@ class UiPolicy(unittest.TestCase):
             self.assertEqual(hashlib.sha256((ROOT/name).read_bytes()).hexdigest(),digest,name)
         states=json.loads((ROOT/'docs/branding/V2.8/correspondances.json').read_text())['states']
         self.assertEqual(states,{'ACTIVE':'active','PAUSED':'disabled','STARTING':'initializing','RECONNECTING':'initializing','TRANSITION':'initializing','DEGRADED':'warning','DNS_OUTAGE':'warning','DNS_OUTAGE_UDP_ONLY':'warning','INCIDENT':'error'})
-    def test_home_shortcuts_order_and_existing_actions(self):
+    def test_home_essential_order_and_advanced_actions(self):
         s=source('MainActivity')
-        markers=('hero=BrandUi.card(l,','l.addView(exceptionStatus)','install=button(l,','BrandUi.heading(l,R.string.ui_home_shortcuts)','BrandUi.shortcuts(l,','LinearLayout securityCard=','BrandUi.heading(l,R.string.ui_activity)','stats.addView(historyNotice)')
-        positions=[s.index(m) for m in markers]
+        home=s.split('setContentView(root);',1)[1].split('BrandUi.heading(protection,R.string.ui_tab_protection)',1)[0]
+        markers=('hero=BrandUi.card(l,','hero.addView(status)','hero.addView(securityStatus)','hero.addView(homeAdvertisingStatus)','hero.addView(homeAdvertisingCount)','toggle=button(hero,','l.addView(exceptionStatus)','install=button(l,')
+        positions=[home.index(m) for m in markers]
         self.assertEqual(positions,sorted(positions))
-        for dest,action in (('PROTECTION','deviceSecurity'),('PROTECTION','exceptions'),('ACTIVITY','diagnostic'),('ACTIVITY','openTests')):
-            self.assertIn('homeAction(MainTab.'+dest+',this::'+action+')',s)
-        handler=s.split('private void homeAction(',1)[1].split('private void openTests(',1)[0]
-        self.assertIn('if(!resumed||selectedTab!=MainTab.HOME||isFinishing()||isDestroyed())return;',handler)
-        self.assertLess(handler.index('selectTab(destination)'),handler.index('action.run()'))
+        for forbidden in ('BrandUi.shortcuts(', 'ui_home_shortcuts','ui_blocked_label','ui_home_no_history','brand_version','brand_slogan'):
+            self.assertNotIn(forbidden,home)
+        self.assertIn('advancedSettings=new BrandUi.Section(preferences,R.string.ui_advanced_settings',s)
+        self.assertIn('button(advanced,getString(R.string.ui_advanced_protection),()->selectTab(MainTab.PROTECTION)',s)
+        self.assertIn('button(advanced,getString(R.string.ui_advanced_activity),()->selectTab(MainTab.ACTIVITY)',s)
+        for action in ('this::deviceSecurity','this::exceptions','this::diagnostic','this::openTests'):
+            self.assertIn(action,s)
         opener=s.split('private void openTests(',1)[1].split('private LinearLayout page(',1)[0]
         self.assertIn('selectedTab!=MainTab.ACTIVITY',opener)
         self.assertIn('startActivity(new Intent(this,TestCenterActivity.class))',opener)
@@ -637,30 +697,47 @@ class UiPolicy(unittest.TestCase):
             self.assertIn(marker,s)
         self.assertNotIn('setMaxLines(',s)
         self.assertNotIn('setSingleLine(true)',s)
-    def test_home_history_notice_without_collection(self):
+    def test_activity_history_notice_without_collection(self):
         strings={n.get('name'):n.text for n in ET.parse(RES/'values/strings.xml').getroot() if n.tag=='string'}
         self.assertEqual(strings['ui_home_no_history'],'Aucun historique conservé. Chaque session a son propre compteur.')
         s=source('MainActivity')
-        self.assertIn('stats.addView(historyNotice)',s)
+        self.assertIn('protectionHelp(activityStats,R.string.ui_home_no_history)',s)
         self.assertEqual(s.count('activityStats.blockedForUi()'),1)
-    def test_home_counter_and_limit(self):
+    def test_activity_counter_and_accessible_limits(self):
         s=source('MainActivity')
-        for marker in ('R.string.ui_blocked_label','activityStats.blockedForUi()','R.string.ui_count_value','R.string.ui_current_tunnel:R.string.ui_last_tunnel','R.string.ui_no_tunnel','R.string.ui_count_missing','R.string.ui_short_limits','if(blocked!=lastBlocked)'):
+        for marker in ('R.string.ui_blocked_label','activityStats.blockedForUi()','R.string.ui_count_value','R.string.ui_current_tunnel:R.string.ui_last_tunnel','R.string.ui_no_tunnel','R.string.ui_count_missing','protectionHelp(vpnDetails.body,R.string.brand_limits)','if(blocked!=lastBlocked)'):
             self.assertIn(marker,s)
         self.assertNotIn('new Random(',s)
+    def test_lifetime_advertising_counter_on_home(self):
+        s=source('MainActivity')
+        strings={n.get('name'):n.text for n in ET.parse(RES/'values/strings.xml').getroot() if n.tag=='string'}
+        for marker in ('homeAdvertisingCount=text("",14)', 'hero.addView(homeAdvertisingCount)',
+                       'homeAdvertisingCount.setTextColor(detailColor)', 'AdvertisingCounter counter=((PepouzeApp)getApplication()).advertisingCounter()', 'long lifetimeAdvertising=counter.total()',
+                       'if(lifetimeAdvertising!=lastAdvertisingCount)',
+                       'homeAdvertisingCount.setVisibility(lifetimeAdvertising<0?View.GONE:View.VISIBLE)',
+                       'R.string.ui_lifetime_advertising_count,lifetimeAdvertising',
+                       'protectionHelp(activityStats,R.string.ui_lifetime_advertising_help)',
+                       'activityStats.addView(lifetimeAdvertisingWarning)',
+                       'counter.storageHealthy()?View.GONE:View.VISIBLE',
+                       'R.string.ui_lifetime_advertising_unavailable:R.string.ui_lifetime_advertising_save_failed'):
+            self.assertIn(marker,s)
+        self.assertIn('requêtes publicitaires et de suivi bloquées',strings['ui_lifetime_advertising_count'])
+        self.assertIn('Il ne mesure pas les publicités retirées',strings['ui_lifetime_advertising_help'])
+        self.assertIn('hors menaces de sécurité',strings['ui_lifetime_advertising_help'])
+        self.assertNotIn('homeAdvertisingCount.setAccessibilityLiveRegion',s)
     def test_activity_counter_scope_tracks_established_tunnel(self):
         s=source('MainActivity');vpn=source('DnsVpn');stats=source('NetworkDiagnostics')
         self.assertIn('static volatile NetworkDiagnostics diagnostics=new NetworkDiagnostics()',vpn)
-        self.assertLess(vpn.index('tun=b.establish()'),vpn.index('NetworkDiagnostics.forTunnel()'))
+        self.assertLess(vpn.index('tun=b.establish()'),vpn.index('NetworkDiagnostics.forTunnel(((PepouzeApp)getApplication()).advertisingCounter())'))
         self.assertIn('NetworkDiagnostics activityStats=DnsVpn.diagnostics;',s)
         self.assertIn('blocked<0?getString(R.string.ui_count_missing)',s)
         self.assertIn('blocked<0?R.string.ui_no_tunnel:active?',s)
         self.assertIn('long blockedForUi(){return tunnel?blocked():-1;}',stats)
-        self.assertIn('setIfChanged(activityScope,sessionScope.getText())',s)
+        self.assertIn('setIfChanged(activityScope,blocked<0?R.string.ui_no_tunnel:active?R.string.ui_current_tunnel:R.string.ui_last_tunnel)',s)
 
     def test_activity_diagnostic_has_summary_and_explicit_copy(self):
         s=source('MainActivity')
-        method=s.split('private void diagnostic()',1)[1].split('private void exceptions()',1)[0]
+        method=s.split('private void diagnostic()',1)[1].split('private void openSecurityExceptions()',1)[0]
         for marker in ('NetworkDiagnostics stats=DnsVpn.diagnostics','hasTunnel?stats.snapshot():null',
                        'snap==null?R.string.ui_no_tunnel', 'snap.completed(),snap.blocked(),snap.failed()',
                        'if(snap!=null)', 'R.string.ui_diagnostic_privacy',
@@ -751,6 +828,35 @@ class UiPolicy(unittest.TestCase):
         self.assertIn('AppExclusionList.build(byPackage,chosen',s)
         self.assertIn('java.util.Set<String> chosen=choices.selected',s)
         self.assertIn('R.string.ui_apps_reload_failed',s)
+    def test_whole_app_exclusion_requires_confirmation_for_additions(self):
+        s=source('MainActivity').split('private void showAppExceptions(',1)[1].split('private void updateInstallControls()',1)[0]
+        self.assertIn('if(!previous.containsAll(snapshot))',s)
+        self.assertIn('new java.util.HashSet<>(chosen)',s)
+        self.assertIn('setMessage(R.string.ui_protection_apps_help).setNegativeButton(android.R.string.cancel,null)',s)
+        self.assertIn('(dialog,which)->saveAppExceptions(previous,snapshot)',s)
+        self.assertIn('}else saveAppExceptions(previous,snapshot);',s)
+        self.assertEqual(s.count('AppExclusions.save(app,expected,chosen)'),1)
+
+    def test_app_exclusion_write_checked_before_reload(self):
+        s=source('MainActivity').split('private void saveAppExceptions(',1)[1].split('private void updateInstallControls()',1)[0]
+        self.assertIn('APP_EXCLUSION_BUSY.compareAndSet(false,true)',s)
+        adapter=source("AppExclusions")
+        self.assertIn('storage.write(value)',adapter)
+        self.assertLess(adapter.index('remove("excluded_apps").commit()'),adapter.index('return storage.write(value)'))
+        self.assertIn('getNoBackupFilesDir()',adapter)
+        storage=source("AppExclusionFile")
+        self.assertIn("StandardCopyOption.ATOMIC_MOVE",storage)
+        self.assertLess(storage.index("file.getFD().sync()"),storage.index("publisher.publish(temp,path)"))
+        self.assertIn("if(writer.write(next)){confirmed=next;return true;}",source("AppExclusionStore"))
+        self.assertIn('AppExclusions.current(this)',source("DnsVpn"))
+        self.assertIn('AppExclusions.current(this).size()',source("TestCenterActivity"))
+        vpn=source("DnsVpn")
+        self.assertLess(vpn.index('tun=b.establish()'),vpn.index('appliedAppExclusions=java.util.Collections.unmodifiableSet(applied)'))
+        self.assertIn('!AppExclusions.current(this).equals(DnsVpn.appliedAppExclusions)',source("MainActivity"))
+        self.assertIn('if(persisted&&(DnsVpn.active||DnsVpn.recovering))',s)
+        self.assertLess(s.index('AppExclusions.save('),s.index('startForegroundService'))
+        self.assertIn('if(!persisted)Toast.makeText(this,R.string.ui_apps_write_failed',s)
+
     def test_install_permission_explicit(self):
         s=source('MainActivity').split('private void installUpdate()',1)[1]
         self.assertIn('R.string.ui_install_permission_title',s)
@@ -910,16 +1016,14 @@ class UiPolicy(unittest.TestCase):
 
     def test_accessible_navigation_layout_and_panes(self):
         s=source('MainActivity')
-        self.assertIn('config.screenHeightDp>=480',s)
-        self.assertIn('config.screenWidthDp<480&&config.fontScale>=1.3f',s)
-        self.assertIn('if(stacked&&i%2==0)',s)
-        self.assertIn('BrandUi.navigationButton(row,labels[i],icons[i]',s)
+        self.assertIn('addPageNavigation(l,R.string.ui_tab_settings',s)
+        self.assertIn('addPageNavigation(preferences,R.string.ui_back',s)
         self.assertIn('scroll.setAccessibilityPaneTitle(getText(titles[tab.ordinal()]))',s)
         self.assertIn('if(Build.VERSION.SDK_INT>=28)',s)
         self.assertIn('v.setAccessibilityHeading(true)',s)
-        for heading in ('status','securityHeading','protectionTitle'):
+        for heading in ('status','protectionTitle'):
             self.assertIn('stateHeading('+heading+')',s)
-        for count in ('count','activityCount'):
+        for count in ('activityCount',):
             self.assertNotIn('stateHeading('+count+')',s)
         for view in ('exceptionStatus','protectionException'):
             self.assertIn(view+'.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)',s)
@@ -934,14 +1038,16 @@ class UiPolicy(unittest.TestCase):
                 a,b=sorted((lum(colors[fg]),lum(colors[bg])))
                 self.assertGreaterEqual((b+.05)/(a+.05),limit,(folder,fg,bg))
 
-    def test_integration_restores_both_optional_sections(self):
+    def test_integration_restores_all_optional_sections(self):
         s=source('MainActivity')
-        self.assertIn('BrandUi.Section settings,vpnDetails;',s)
+        self.assertIn('BrandUi.Section settings,vpnDetails,advancedSettings;',s)
         self.assertIn('vpnDetails=new BrandUi.Section(protection,',s)
         self.assertIn('vpnDetails.setExpanded(b.getBoolean("vpn_details_open"))',s)
         self.assertIn('out.putBoolean("vpn_details_open",vpnDetails.isExpanded())',s)
         self.assertIn('settings.setExpanded(b.getBoolean("settings_open"))',s)
         self.assertIn('out.putBoolean("settings_open",settings.isExpanded())',s)
+        self.assertIn('advancedSettings.setExpanded(b.getBoolean("advanced_open"))',s)
+        self.assertIn('out.putBoolean("advanced_open",advancedSettings.isExpanded())',s)
 
     def test_integration_diagnostic_loading_is_bounded_by_worker(self):
         s=source('MainActivity').split('private void diagnostic()',1)[1].split('private void showDiagnostic(',1)[0]
@@ -952,13 +1058,15 @@ class UiPolicy(unittest.TestCase):
 
     def test_integration_update_failure_remains_fail_closed(self):
         s=source('MainActivity').split('private void installUpdate()',1)[1]
-        for marker in ('boolean verified=false,failed=false;','try{verified=Updates.ready(app);}catch(RuntimeException e){failed=true;}','final boolean ok=verified,checkFailed=failed;', 'checkingInstall=false;', 'if(checkFailed){Toast.makeText(this,R.string.ui_update_check_failed,Toast.LENGTH_LONG).show();return;}', 'if(!ok){', 'if(!resumed||isFinishing()||isDestroyed()||request!=installRequest||(selectedTab!=MainTab.HOME&&selectedTab!=MainTab.SETTINGS))return;'):
+        for marker in ('Uri verified=null;boolean failed=false;','try{verified=Updates.verifiedUri(app);}catch(RuntimeException e){failed=true;}','final Uri candidate=verified;final boolean ok=candidate!=null,checkFailed=failed;', 'checkingInstall=false;', 'if(checkFailed){Toast.makeText(this,R.string.ui_update_check_failed,Toast.LENGTH_LONG).show();return;}', 'if(!ok){', 'if(!resumed||isFinishing()||isDestroyed()||request!=installRequest||(selectedTab!=MainTab.HOME&&selectedTab!=MainTab.SETTINGS))return;'):
             self.assertIn(marker,s)
         self.assertLess(s.index('checkingInstall=false;'),s.index('updateInstallControls();',s.index('checkingInstall=false;')))
         self.assertLess(s.index('if(request!=installRequest)return;'),s.index('if(checkFailed)'))
         self.assertLess(s.index('if(checkFailed)'),s.index('if(!ok)'))
         self.assertLess(s.index('if(!ok)'),s.index('Intent.ACTION_VIEW'))
-        self.assertIn('if (c == null || !ready(c)) throw new FileNotFoundException',source('Updates'))
+        self.assertIn('setDataAndType(candidate,',s)
+        self.assertIn('ApkProvider.uri(r).equals(u)',source('Updates'))
+        self.assertIn('if (r == null || !valid(c, apk(c), r)) throw new FileNotFoundException',source('Updates'))
 
     def test_worker_launch_failure_restores_controls_and_never_acknowledges_exception(self):
         s=source('MainActivity')
@@ -1008,5 +1116,17 @@ class UiPolicy(unittest.TestCase):
         save=s.split('void onSaveInstanceState(Bundle out)',1)[1].split('private void protectionHelp',1)[0]
         self.assertNotIn('retainedException',save)
         self.assertNotIn('exceptionSnapshot',save)
+
+    def test_security_exception_confirmation_and_advanced_scope(self):
+        s=source('MainActivity')
+        method=s.split('private void openSecurityExceptions()',1)[1].split('private void exceptions()',1)[0]
+        for marker in ('selectedTab!=MainTab.PROTECTION','PrivacyUi.privateInput(input)', 'ExceptionInput.validate(raw)', 'ExceptionInput.acceptsEdit(dest.length(),dend-dstart,end-start)', 'setMessage(R.string.ui_security_exceptions_warning)', 'setPositiveButton(R.string.ui_security_exceptions_confirm,(d,w)->submitSecurityExceptions(original,raw))','SECURITY_EXCEPTION_BUSY.compareAndSet(false,true)','Rules.setSecurityExceptions(app,original,raw)','finally{SECURITY_EXCEPTION_BUSY.set(false);}'):
+            self.assertIn(marker,method)
+        self.assertIn('securityExceptionButton=button(exclusionsCard,',s)
+        self.assertIn('&&!securityPending&&!securityWriteFailed&&!securityBusy',s)
+        self.assertIn('actualSecurity.index.hasSecurityExceptions()',s)
+        self.assertIn('if(both&&securityExceptionsApplied)description=excludedApps?',s)
+        self.assertIn('if(securityExceptionDialog!=null)securityExceptionDialog.dismiss()',s.split('void onPause()',1)[1])
+        self.assertNotIn('putString(',method)
 
 if __name__ == '__main__': unittest.main(verbosity=2)

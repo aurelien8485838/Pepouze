@@ -73,45 +73,66 @@ public final class SecurityDomainFeedTest {
         for(String suffix:new String[]{"a","A","a0","0a","0","a-b","a-","-a","a_b","a".repeat(63),"a".repeat(64),"a.","a..b"})parity("d."+suffix);
         Set<String> base=Set.of("ads.example"),allow=Set.of("safe.bad.example");
         FilterIndex idx=SecurityDomainFeed.candidate(base,allow,f);
-        ok(idx.blocked("ads.example"));ok(idx.blocked("bad.example"));ok(idx.blocked("sub.bad.example"));ok(!idx.blocked("safe.bad.example"));ok(!idx.blocked("sub.safe.bad.example"));ok(!idx.blocked("notbad.example"));ok(!idx.blocked("bad.example.other"));ok(base.size()==1);
+        ok(idx.blocked("ads.example"));ok(idx.blocked("bad.example"));ok(idx.blocked("sub.bad.example"));ok(idx.blocked("safe.bad.example"));ok(idx.blocked("sub.safe.bad.example"));ok(!idx.blocked("notbad.example"));ok(!idx.blocked("bad.example.other"));ok(base.size()==1);
         RuleParser.Parsed builtIn=RuleParser.parseBoth(new ByteArrayInputStream("builtin.example\n@@||safe.bad.example^\n".getBytes(StandardCharsets.US_ASCII)));
         RuleParser.Parsed current=RuleParser.parseBoth(new ByteArrayInputStream("ads.example\n@@||other.example^\n".getBytes(StandardCharsets.US_ASCII)));
         FilterIndex combined=SecurityDomainFeed.candidate(current,builtIn,"user.bad.example",f);
         ok(combined.blocked("builtin.example"));ok(combined.blocked("ads.example"));ok(combined.blocked("bad.example"));
-        ok(!combined.blocked("safe.bad.example"));ok(!combined.blocked("other.example"));ok(!combined.blocked("user.bad.example"));
+        ok(combined.blocked("safe.bad.example"));ok(combined.blocked("other.example"));ok(combined.blocked("user.bad.example"));
         ok(!current.deny.contains("bad.example"));
+        // Independent, explicit security exception. It must not bypass an advertising deny.
+        FilterIndex separate=SecurityDomainFeed.candidate(Set.of("ads.example","overlap.example","adonly.example","allowedads.example"),
+                Set.of("safe.bad.example","overlap.example","allowedads.example"),Set.of("bad.example","overlap.example","adonly.example"),
+                Set.of("explicit.bad.example","adonly.example"));
+        ok(separate.decision("SAFE.BAD.EXAMPLE.")==FilterIndex.Decision.SECURITY);
+        ok(separate.decision("sub.overlap.example")==FilterIndex.Decision.SECURITY);
+        ok(separate.decision("explicit.bad.example")==FilterIndex.Decision.ALLOW);
+        ok(separate.decision("sub.explicit.bad.example")==FilterIndex.Decision.ALLOW);
+        ok(separate.decision("adonly.example")==FilterIndex.Decision.ADVERTISING);
+        ok(separate.decision("ads.example")==FilterIndex.Decision.ADVERTISING);
+        ok(separate.decision("allowedads.example")==FilterIndex.Decision.ALLOW);
+        ok(separate.decision(null)==FilterIndex.Decision.ALLOW);
+        ok(separate.decision("notbad.example")==FilterIndex.Decision.ALLOW);
         try{SecurityDomainFeed.candidate(current,builtIn,"",Set.of());throw new AssertionError();}catch(IOException expected){ok(true);}
         try{Thread.currentThread().interrupt();read("bad.example");throw new AssertionError();}catch(InterruptedIOException expected){ok(true);}finally{Thread.interrupted();}
-        // A real full-sized set: overlapping entries do not consume additional capacity.
+        // A domain in both layers occupies two slots; the total raw bound must hold.
         Set<String> full=new HashSet<>();
         for(int i=0;i<RuleParser.MAX_RULES;i++)full.add("d"+i+".example");
-        SecurityDomainFeed.validateCapacity(full,allow,Set.of("d0.example","d1.example"));ok(true);
+        try{SecurityDomainFeed.validateCapacity(full,allow,Set.of("d0.example","d1.example"));throw new AssertionError();}catch(IOException expected){ok(true);}
         try{SecurityDomainFeed.validateCapacity(full,allow,Set.of("d0.example","extra.example"));throw new AssertionError();}catch(IOException expected){ok(true);}
-        full.remove("d1.example");
+        full.remove("d1.example");full.remove("d2.example");
         SecurityDomainFeed.validateCapacity(full,allow,Set.of("d0.example","extra.example"));ok(true);
-        ok(full.size()==RuleParser.MAX_RULES-1&&!full.contains("extra.example"));
+        ok(full.size()==RuleParser.MAX_RULES-2&&!full.contains("extra.example"));
         try{Thread.currentThread().interrupt();SecurityDomainFeed.validateCapacity(full,allow,f);throw new AssertionError();}catch(InterruptedIOException expected){ok(true);}finally{Thread.interrupted();}
-        // Cross-list parents, overlaps, exceptions, empty sides and immutable snapshots.
+        // Cross-list parents, overlaps, distinct exceptions, empty sides and immutable snapshots.
         for(int round=0;round<100;round++){
-            Set<String> b=new HashSet<>(),sec=new HashSet<>(),ex=new HashSet<>();
+            Set<String> b=new HashSet<>(),sec=new HashSet<>(),ex=new HashSet<>(),secEx=new HashSet<>();
             for(int i=0;i<80;i++){
                 String n=(i%3==0?"sub.":"")+"d"+(i%40)+".example";
                 if(random.nextBoolean())b.add(n);
                 if(random.nextBoolean())sec.add(n);
                 if(random.nextInt(8)==0)ex.add(n);
+                if(random.nextInt(8)==0)secEx.add(n);
             }
             if(round%10==0)b.clear();
             if(round%10==1)sec.clear();
             if(round%10==2){sec.clear();sec.addAll(b);}
-            Set<String> savedB=new HashSet<>(b),savedS=new HashSet<>(sec),savedE=new HashSet<>(ex);
-            Set<String> union=new HashSet<>(b);union.addAll(sec);
-            FilterIndex expected=new FilterIndex(union,ex),actual=SecurityDomainFeed.candidate(b,ex,sec);
-            ok(b.equals(savedB)&&sec.equals(savedS)&&ex.equals(savedE));
-            ok(actual.denyCount()==expected.denyCount()&&actual.allowCount()==expected.allowCount()&&actual.payloadBytes()==expected.payloadBytes());
-            b.clear();sec.clear();ex.clear();
+            Set<String> savedB=new HashSet<>(b),savedS=new HashSet<>(sec),savedE=new HashSet<>(ex),savedSecEx=new HashSet<>(secEx);
+            FilterIndex expectedAd=new FilterIndex(b,ex),expectedSec=new FilterIndex(sec,secEx);
+            FilterIndex actual=SecurityDomainFeed.candidate(b,ex,sec,secEx);
+            ok(b.equals(savedB)&&sec.equals(savedS)&&ex.equals(savedE)&&secEx.equals(savedSecEx));
+            boolean hasSecurity=!sec.isEmpty();
+            ok(actual.denyCount()==expectedAd.denyCount()+(hasSecurity?expectedSec.denyCount():0)
+                    &&actual.allowCount()==expectedAd.allowCount()+(hasSecurity?expectedSec.allowCount():0)
+                    &&actual.payloadBytes()==expectedAd.payloadBytes()+(hasSecurity?expectedSec.payloadBytes():0));
+            ok(actual.auditSample());
+            b.clear();sec.clear();ex.clear();secEx.clear();
             for(int i=0;i<50;i++)for(String prefix:new String[]{"","sub.","deep.sub."}){
                 String name=prefix+"d"+i+".example";
-                ok(actual.blocked(name)==expected.blocked(name));
+                FilterIndex.Decision expected=expectedSec.blocked(name)?FilterIndex.Decision.SECURITY:
+                        expectedAd.blocked(name)?FilterIndex.Decision.ADVERTISING:FilterIndex.Decision.ALLOW;
+                ok(actual.blocked(name)==(expected!=FilterIndex.Decision.ALLOW));
+                ok(actual.decision(name)==expected);
             }
         }
         try{Thread.currentThread().interrupt();SecurityDomainFeed.candidate(base,allow,f);throw new AssertionError();}catch(InterruptedIOException expected){ok(true);}finally{Thread.interrupted();}

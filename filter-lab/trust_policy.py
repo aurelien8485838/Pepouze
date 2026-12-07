@@ -1,0 +1,120 @@
+"""Offline rehearsal trust policy. External root and checkpoint are mandatory.
+No official key management, publication or implicit trust-on-first-use.
+"""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import recovery
+
+FAMILIES = set(recovery.FAMILIES)
+MAX = 2**63 - 1
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def hexhash(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
+
+
+def number(value, minimum=0):
+    return type(value) is int and minimum <= value <= MAX
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode('ascii')
+
+
+def identity(key, pin):
+    if type(key) is not bytes or not 0 < len(key) <= 16384 or not hexhash(pin) or digest(key) != pin:
+        raise ValueError('invalid public key pin')
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)/'public'
+        path.write_bytes(key)
+        mod, der = recovery.crypto.verifier.key_identity(path, pin)
+    if mod.bit_length() < 2048:
+        raise ValueError('RSA modulus too small')
+    # Modulus identity prevents reusing the same RSA key with changed encoding/exponent.
+    return digest(str(mod).encode('ascii')), der
+
+
+def verify(document, signature, root_key, root_pin, checkpoint, family_keys, now_ms):
+    """Authenticate a rehearsal snapshot against a separately supplied exact checkpoint.
+
+    Checkpoint = (epoch, SHA-256 of canonical document). Never derived from the
+    untrusted snapshot or from the retained SQLite database.
+    """
+    if type(document) is not bytes or not 0 < len(document) <= 65536 or type(signature) is not bytes or not 0 < len(signature) <= 2048:
+        raise ValueError('invalid policy size')
+    if not isinstance(checkpoint, tuple) or len(checkpoint) != 2 or not number(checkpoint[0],1) or not hexhash(checkpoint[1]) or digest(document) != checkpoint[1]:
+        raise ValueError('independent checkpoint mismatch')
+    root_id, _ = identity(root_key, root_pin)
+    with tempfile.TemporaryDirectory() as tmp:
+        root, sig, doc = (Path(tmp)/n for n in ('root','signature','document'))
+        for path,data in ((root,root_key),(sig,signature),(doc,document)):
+            path.write_bytes(data)
+        result = subprocess.run(['openssl','dgst','-sha256','-verify',str(root),'-signature',str(sig),str(doc)],capture_output=True,timeout=15)
+        if result.returncode:
+            raise ValueError('policy signature rejected')
+    p = json.loads(document)
+    if canonical(p) != document or type(p) is not dict or set(p) != {'schema','epoch','issued_ms','expires_ms','previous_sha256','families','revoked'}:
+        raise ValueError('invalid canonical policy')
+    if p['schema'] != 'pepouz.filterlab.trust.rehearsal.v1' or not number(p['epoch'],1) or p['epoch'] != checkpoint[0]:
+        raise ValueError('invalid policy epoch')
+    if not number(now_ms) or not number(p['issued_ms']) or not number(p['expires_ms']) or not p['issued_ms'] <= now_ms < p['expires_ms']:
+        raise ValueError('policy expired or not yet valid')
+    if (p['epoch'] == 1 and p['previous_sha256'] is not None) or (p['epoch'] > 1 and not hexhash(p['previous_sha256'])):
+        raise ValueError('invalid predecessor')
+    revoked = p['revoked']
+    if type(revoked) is not list or any(not hexhash(x) for x in revoked) or revoked != sorted(set(revoked)):
+        raise ValueError('invalid revocation set')
+    if type(p['families']) is not dict or set(p['families']) != FAMILIES or set(family_keys) != FAMILIES:
+        raise ValueError('both family anchors required')
+    identities = {root_id}
+    for family, entry in p['families'].items():
+        if type(entry) is not dict or set(entry) != {'key_sha256','modulus_id','floor','source'} or not number(entry['floor']) or not isinstance(entry['source'], str) or not entry['source'] or len(entry['source']) > 128 or not entry['source'].isascii() or not entry['source'].isprintable():
+            raise ValueError('invalid family policy')
+        mod, _ = identity(family_keys[family],entry['key_sha256'])
+        if mod != entry['modulus_id'] or mod in identities or mod in revoked:
+            raise ValueError('shared, revoked or substituted key')
+        identities.add(mod)
+    return p
+
+
+def transition(previous, current):
+    """Compare two already independently verified snapshots before checkpoint update.
+
+    The offline operator must separately persist/authenticate the new checkpoint.
+    No local automatic checkpoint advancement is provided.
+    """
+    if current['epoch'] != previous['epoch'] + 1 or current['previous_sha256'] != digest(canonical(previous)) or current['issued_ms'] < previous['issued_ms']:
+        raise ValueError('policy chain mismatch')
+    revoked = set(current['revoked'])
+    if not set(previous['revoked']) <= revoked:
+        raise ValueError('revocation rollback')
+    for f in FAMILIES:
+        old, new = previous['families'][f], current['families'][f]
+        if new['floor'] < old['floor'] or new['source'] != old['source']:
+            raise ValueError('floor rollback or source substitution')
+        if old['modulus_id'] != new['modulus_id'] and old['modulus_id'] not in revoked:
+            raise ValueError('rotated key not revoked')
+    return True
+
+
+def apply(operation, db, family, snapshot, signature, root_key, root_pin, checkpoint, keys, reviewed, psl, psl_hash, now_ms, pair=None):
+    """Rehearsal retention/recovery with authenticated floors and key anchors.
+    Independent body review hashes remain required; policy cannot grant admission.
+    """
+    p = verify(snapshot,signature,root_key,root_pin,checkpoint,keys,now_ms)
+    if family not in FAMILIES or set(reviewed) != FAMILIES or any(not hexhash(x) for x in reviewed.values()):
+        raise ValueError('missing independent body review')
+    policy = {f:(keys[f],e['source'],e['key_sha256'],reviewed[f]) for f,e in p['families'].items()}
+    floor = p['families'][family]['floor']
+    if operation == 'retain' and pair is not None:
+        return recovery.retain_family(db,family,pair,policy,psl,psl_hash,now_ms,floor)
+    if operation == 'recover' and pair is None:
+        return recovery.recover_family(db,family,policy,psl,psl_hash,now_ms,floor)
+    raise ValueError('invalid rehearsal operation')
