@@ -1,5 +1,7 @@
 # État de reprise — 7 décembre 2026
 
+**21f82 : branche isolée `codex/experimental-21f81` poussée avec autorisation du PO ; CI complète verte sur le SHA exact 35e0e94 (exécution 47814210653) : 4 ABI, compilation Java debug/release, Lint, APK aligné et vérifié < 5 Mio. Aucune erreur de compilation du code 21f74–21f81. P77/M19/E9/V7. J1 : restent G2, G3, G4 et les preuves d'exécution. Voir AUDIT-21F82.md. Aucune fusion ni publication.**
+
 **21f81 : code local du jalon 1 terminé — libellés sans jargon (Q67), attributions de licences (AR-2), écran de consentement des rapports de panne et maintenance raccordés, inertes sans destinataire (AR-4). Service 35, mutations 8/8, campagne 25/26. P77/M19/E9/V7. Validation du jalon 1 : gestes G1–G4 puis preuves d'exécution (voir PORTE-JALON1 et ACTIVATION-PO-21F77). Aucun push ni publication.**
 
 **21f80 : renouvellement en ligne de la délégation raccordé à la maintenance (rotation avec plancher, reconstruction du moteur), transport du certificat borné ; 109 + 9 assertions, 10/10 mutations, campagne 25/26. P75/M21/E9/V7. J1 ouvert : écran de consentement des rapports à raccorder, gestes PO G1–G4 et preuves d'exécution. Voir AUDIT-21F80.md. Aucun push ni publication.**
