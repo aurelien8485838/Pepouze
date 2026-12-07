@@ -1,3 +1,5 @@
+**21f119-CI74 : correctif de compilation des tests host autonomes (ScopedAdvertisingFeed) ; CI distante du commit 6bb4f352 en échec avant Gradle. Deux scripts corrigés, suite expérimentale et capacité signée synthétique réussies localement ; voir AUDIT-21F119-CI74.md. J2 suspendu jusqu’à validation CI.**
+
 **21f114 — conversion exacte Hosts candidate, 13 tests convertisseur, 13080 décisions dérivées de la liste réelle, quatre contrôles Python réussis. Format signé actif inchangé. J1 ouvert. Voir AUDIT-21F114.md.**
 
 **21f110 — export Hosts vers suffixes refusé, 11 tests convertisseur et 9 archives, quatre contrôles Python et confidentialité réussis. Aucun changement Android ; couverture réelle non démontrée. J1 ouvert. Voir AUDIT-21F110.md.**
