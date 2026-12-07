@@ -118,7 +118,8 @@ jobs:
           path: experimental/smoltcp/target/${{ matrix.target }}/release/libbloquepub_tcp_spike.so
           if-no-files-found: error
   android-build:
-    if: github.ref == 'refs/heads/codex/experimental-dns-21f23'
+    # 21f81: isolated candidate branch authorised by the PO (no merge, no publication).
+    if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/experimental-21f81'
     needs: android-native
     runs-on: ubuntu-latest
     timeout-minutes: 30

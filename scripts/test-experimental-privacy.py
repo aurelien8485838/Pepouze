@@ -302,6 +302,10 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         self.assertIn("|| System.getenv('BP_KEYSTORE')", gradle)
         self.assertIn('branches: [codex/experimental-dns-21f23]', ci)
         self.assertIn("if: github.ref == 'refs/heads/codex/experimental-dns-21f23'", ci)
+        # 21f81: Android build allowed only on the historical experimental branch and the isolated candidate.
+        self.assertIn("if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/experimental-21f81'\n    needs: android-native", ci)
+        self.assertIn('if: ${{ false }} # 1.4.1: hard lock', ci)
+        self.assertNotIn('refs/heads/main', ci)
         self.assertIn('if: ${{ false }}', ci)
         self.assertIn('name: Pepouze-test-experimental-dns', ci)
         self.assertIn('bash scripts/test-experimental-feed.sh', ci)
