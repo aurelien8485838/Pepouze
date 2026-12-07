@@ -1,0 +1,47 @@
+import hashlib
+import importlib.util
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+spec=importlib.util.spec_from_file_location('verifier',pathlib.Path(__file__).with_name('verify-security-distribution.py'))
+v=importlib.util.module_from_spec(spec); spec.loader.exec_module(v)
+
+class DistributionTest(unittest.TestCase):
+    def test_pair_and_rejections(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=pathlib.Path(d); key=p/'key'; pub=p/'pub'; feed=p/'feed'; manifest=p/'manifest'
+            subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(key)],check=True,stderr=subprocess.DEVNULL)
+            subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True)
+            body=b'example.test\n'; feed.write_bytes(body)
+            digest=hashlib.sha256(pub.read_bytes()).hexdigest()
+            canonical=b'pepouze.security-feed.v1\nsynthetic\n2\n200\n13\n'+hashlib.sha256(body).hexdigest().encode()+b'\n'
+            sig=subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=canonical,stdout=subprocess.PIPE,check=True).stdout
+            wire=canonical+sig.hex().encode()+b'\n'; manifest.write_bytes(wire)
+            def check(source='synthetic',floor=1,now=100,anchor=digest):
+                return v.verify(manifest,feed,pub,source,floor,now,anchor)
+            self.assertEqual(check(),(2,200,13))
+            for args in ({'source':'other'},{'floor':2},{'now':200},{'anchor':'0'*64},{'now':-1}):
+                with self.subTest(args=args), self.assertRaises(ValueError): check(**args)
+            for bad in (wire[:-1], wire+b'\n', wire.replace(b'\n2\n',b'\n02\n'),wire.replace(b'\n200\n',b'\n201\n'),wire[:-2]+(b'0' if wire[-2:-1]!=b'0' else b'1')+b'\n'):
+                manifest.write_bytes(bad)
+                with self.subTest(case='envelope'),self.assertRaises((ValueError,subprocess.CalledProcessError)): check()
+            manifest.write_bytes(wire)
+            for bad in (body[:-1],body+b'x',b'X'+body[1:]):
+                feed.write_bytes(bad)
+                with self.subTest(case='body'),self.assertRaises(ValueError): check()
+            feed.write_bytes(body)
+            self.assertEqual(check(),(2,200,13))
+            ad_canonical=canonical.replace(b'pepouze.security-feed.v1',b'pepouze.advertising-feed.v1')
+            ad_sig=subprocess.run(['openssl','dgst','-sha256','-sign',str(key)],input=ad_canonical,stdout=subprocess.PIPE,check=True).stdout
+            ad_wire=ad_canonical+ad_sig.hex().encode()+b'\n'
+            manifest.write_bytes(ad_wire)
+            self.assertEqual(v.verify(manifest,feed,pub,'synthetic',1,100,digest,'advertising'),(2,200,13))
+            with self.assertRaises(ValueError): check()
+            manifest.write_bytes(wire)
+            with self.assertRaises(ValueError): v.verify(manifest,feed,pub,'synthetic',1,100,digest,'advertising')
+            manifest.write_bytes(wire.replace(b'pepouze.security-feed.v1',b'pepouze.advertising-feed.v1'))
+            with self.assertRaises(subprocess.CalledProcessError): v.verify(manifest,feed,pub,'synthetic',1,100,digest,'advertising')
+
+if __name__=='__main__': unittest.main()

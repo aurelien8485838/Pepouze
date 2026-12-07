@@ -59,55 +59,26 @@ final class SecurityDomainFeed {
         current.mergeRules(builtIn,user);
         return candidate(current.deny,current.allow,security);
     }
-    /** Exact union capacity without allocating a merged set or building a disposable index.
-     * Inputs must be normalized, stable sets owned by the caller. */
-    static void validateCapacity(Set<String> base,Set<String> exceptions,Set<String> security)throws IOException {
-        unionSize(base,exceptions,security);
+    /** Bound retained input entries across both indexes, including overlaps. A domain can
+     * occupy one slot in each layer, so a union cardinality no longer bounds storage. */
+    static void validateCapacity(Set<String> base,Set<String> advertisingExceptions,Set<String> security)throws IOException {
+        validateCapacity(base,advertisingExceptions,security,Collections.emptySet());
     }
-    private static int unionSize(Set<String> base,Set<String> exceptions,Set<String> security)throws IOException {
+    static void validateCapacity(Set<String> base,Set<String> advertisingExceptions,Set<String> security,Set<String> securityExceptions)throws IOException {
         RuleParser.checkInterrupted();
-        if(base.size()>RuleParser.MAX_RULES||security.size()>MAX_DOMAINS||exceptions.size()>RuleParser.MAX_RULES)
+        if((long)base.size()+security.size()>RuleParser.MAX_RULES||security.size()>MAX_DOMAINS||
+                (long)advertisingExceptions.size()+securityExceptions.size()>RuleParser.MAX_RULES)
             throw new IOException("Security candidate too large");
-        int count=base.size();
-        for(String domain:security){
-            RuleParser.checkInterrupted();
-            if(!base.contains(domain)&&++count>RuleParser.MAX_RULES)
-                throw new IOException("Security candidate too large");
-        }
         RuleParser.checkInterrupted();
-        return count;
     }
-    /** Stage an independent candidate index; exceptions retain absolute priority. */
-    static FilterIndex candidate(Set<String> base,Set<String> exceptions,Set<String> security)throws IOException {
-        int count=unionSize(base,exceptions,security);
-        FilterIndex result=FilterIndex.interruptible(new UnionView(base,security,count),exceptions);
-        RuleParser.checkInterrupted();return result;
+    /** Historical advertising exceptions apply only to the advertising layer. */
+    static FilterIndex candidate(Set<String> base,Set<String> advertisingExceptions,Set<String> security)throws IOException {
+        return candidate(base,advertisingExceptions,security,Collections.emptySet());
     }
-    /** Temporary read-only union of stable caller-owned sets, never retained by FilterIndex. */
-    private static final class UnionView extends AbstractSet<String> {
-        private final Set<String> base,security;
-        private final int count;
-        UnionView(Set<String> base,Set<String> security,int count){this.base=base;this.security=security;this.count=count;}
-        @Override public int size(){return count;}
-        @Override public boolean contains(Object domain){return base.contains(domain)||security.contains(domain);}
-        @Override public Iterator<String> iterator(){
-            Iterator<String> first=base.iterator(),second=security.iterator();
-            return new Iterator<String>() {
-                private String pending;
-                @Override public boolean hasNext(){
-                    if(first.hasNext()||pending!=null)return true;
-                    while(second.hasNext()){
-                        String n=second.next();
-                        if(!base.contains(n)){pending=n;return true;}
-                    }
-                    return false;
-                }
-                @Override public String next(){
-                    if(first.hasNext())return first.next();
-                    if(!hasNext())throw new NoSuchElementException();
-                    String n=pending;pending=null;return n;
-                }
-            };
-        }
+    static FilterIndex candidate(Set<String> base,Set<String> advertisingExceptions,Set<String> security,Set<String> securityExceptions)throws IOException {
+        validateCapacity(base,advertisingExceptions,security,securityExceptions);
+        FilterIndex advertising=FilterIndex.interruptible(base,advertisingExceptions);
+        if(security.isEmpty())return advertising;
+        return FilterIndex.withSecurity(advertising,security,securityExceptions);
     }
 }

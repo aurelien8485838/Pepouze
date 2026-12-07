@@ -10,12 +10,16 @@ import java.util.Set;
 final class UpdatePolicy {
     static final String BASE = "https://github.com/aurelien8485838/Pepouze/releases/download/";
     static final String NAME = "BloquePub.apk";
+    static final String OFFICIAL_PACKAGE = "fr.bloquepub.app";
     static final int MAX_APK = 5 * 1024 * 1024 - 1;
     private static int[] parts(String version) {
         if (version == null || !version.matches("(?:0|[1-9][0-9]{0,9})\\.(?:0|[1-9][0-9]{0,9})\\.(?:0|[1-9][0-9]{0,9})")) return null;
         String[] fields = version.split("\\.");
         try { return new int[]{Integer.parseInt(fields[0]), Integer.parseInt(fields[1]), Integer.parseInt(fields[2])}; }
         catch (NumberFormatException e) { return null; }
+    }
+    static boolean eligible(String pkg, String installed) {
+        return OFFICIAL_PACKAGE.equals(pkg) && parts(installed) != null;
     }
     static boolean newer(String candidate, String installed) {
         int[] a = parts(candidate), b = parts(installed);
@@ -30,6 +34,8 @@ final class UpdatePolicy {
             this.version = version; this.digest = digest; this.size = size;
         }
         String url() { return BASE + "v" + version + "/" + NAME; }
+        String installPath() { return "/v" + version + "/" + digest + "/" + size + "/" + NAME; }
+        boolean matchesInstallPath(String path) { return installPath().equals(path); }
         String receipt() { return version + "\n" + digest + "\n" + size + "\n"; }
         boolean same(Release other) { return other != null && receipt().equals(other.receipt()); }
     }
@@ -50,7 +56,7 @@ final class UpdatePolicy {
     static boolean identity(Release r, String currentPackage, String nextPackage,
                             String currentVersion, String nextVersion, long currentCode, long nextCode,
                             Set<String> currentSigners, Set<String> nextSigners) {
-        return r != null && currentPackage != null && currentPackage.equals(nextPackage)
+        return r != null && eligible(currentPackage, currentVersion) && currentPackage.equals(nextPackage)
                 && r.version.equals(nextVersion) && newer(nextVersion, currentVersion)
                 && currentCode > 0 && nextCode > currentCode
                 && currentSigners != null && !currentSigners.isEmpty() && currentSigners.equals(nextSigners);

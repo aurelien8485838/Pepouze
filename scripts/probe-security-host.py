@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Opt-in read-only HTTPS hosting qualification; never publishes or downloads listed domains."""
+import argparse
+import http.client
+import importlib.util
+import pathlib
+import re
+import ssl
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+spec = importlib.util.spec_from_file_location('verifier', pathlib.Path(__file__).with_name('verify-security-distribution.py'))
+verifier = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verifier)
+
+
+def endpoint(url):
+    p = urlsplit(url)
+    if (p.scheme != 'https' or not p.hostname or p.username is not None or p.password is not None
+            or p.port not in (None, 443) or '?' in url or '#' in url
+            or not p.path or not p.path.startswith('/') or any(c.isspace() or ord(c) < 32 for c in url)
+            or any(x in ('.', '..') for x in p.path.split('/'))):
+        raise ValueError('invalid HTTPS endpoint')
+    return p.hostname, p.path
+
+
+def fetch(url, limit, connect=http.client.HTTPSConnection):
+    host, path = endpoint(url)
+    c = connect(host, 443, timeout=7, context=ssl.create_default_context())
+    try:
+        c.request('GET', path, headers={'Accept-Encoding':'identity', 'Cache-Control':'no-cache, no-store', 'User-Agent':'Pepouz-host-check'})
+        r = c.getresponse()
+        if r.status != 200:
+            raise ValueError('HTTP status rejected')
+        headers = r.getheaders()
+        def single(name):
+            values = [v for k,v in headers if k.lower() == name]
+            if len(values) > 1:
+                raise ValueError('duplicate header')
+            return values[0] if values else None
+        age = single('age')
+        encoding = single('content-encoding')
+        length = single('content-length')
+        cache = single('cache-control')
+        if age is not None and not re.fullmatch('0+', age):
+            raise ValueError('stale or invalid age')
+        if encoding not in (None, 'identity'):
+            raise ValueError('encoded response')
+        if cache is None or 'no-store' not in [x.strip().lower() for x in cache.split(',')]:
+            raise ValueError('no-store required for hosting qualification')
+        if length is not None and (not re.fullmatch('[0-9]{1,10}', length) or not 0 < int(length) <= limit):
+            raise ValueError('invalid length')
+        deadline = time.monotonic() + 30
+        data = bytearray()
+        while True:
+            if time.monotonic() > deadline:
+                raise TimeoutError('body budget exceeded')
+            part = r.read1(min(8192, limit + 1 - len(data)))
+            if not part:
+                break
+            data.extend(part)
+            if len(data) > limit:
+                raise ValueError('body too large')
+        if not data or (length is not None and len(data) != int(length)):
+            raise ValueError('body length mismatch')
+        return bytes(data)
+    finally:
+        c.close()
+
+
+def qualify(manifest_url, feed_url, public_key, source, floor, digest, fetcher=fetch, *, family='security'):
+    if family not in ('security', 'advertising'):
+        raise ValueError('invalid locally selected family')
+    a,b = endpoint(manifest_url),endpoint(feed_url)
+    if a == b:
+        raise ValueError('distinct endpoints required')
+    with tempfile.TemporaryDirectory() as d:
+        p = pathlib.Path(d)
+        (p/'manifest').write_bytes(fetcher(manifest_url,2048))
+        (p/'feed').write_bytes(fetcher(feed_url,4194304))
+        return verifier.verify(p/'manifest',p/'feed',public_key,source,floor,time.time_ns()//1000000,digest,family)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    for arg in ('manifest-url','feed-url','public-key','source','public-key-sha256'):
+        p.add_argument('--'+arg,required=True)
+    p.add_argument('--floor',required=True,type=int)
+    p.add_argument('--family',choices=('security','advertising'),default='security')
+    p.add_argument('--allow-network',action='store_true',required=True)
+    a = p.parse_args()
+    try:
+        result = qualify(a.manifest_url,a.feed_url,a.public_key,a.source,a.floor,a.public_key_sha256,family=a.family)
+        print('Hosting pair verified: sequence=%d, expires_ms=%d, bytes=%d' % result)
+    except (ValueError,OSError,http.client.HTTPException,verifier.subprocess.SubprocessError):
+        p.exit(1,'Hosting qualification failed; do not approve endpoint.\n')
+
+if __name__ == '__main__': main()

@@ -3,6 +3,7 @@ package fr.bloquepub.app;
 import android.content.*;
 import android.content.pm.*;
 import android.os.Build;
+import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import org.json.*;
 import java.io.*;
@@ -27,7 +28,7 @@ final class Updates {
     private static boolean valid(Context c, File f, UpdatePolicy.Release r) {
         try {
             // Hash before parsing the archive; never parse unverified network bytes.
-            if (!UpdatePolicy.matches(f, r)) return false;
+            if (!UpdatePolicy.OFFICIAL_PACKAGE.equals(c.getPackageName()) || !UpdatePolicy.matches(f, r)) return false;
             int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
             PackageManager pm = c.getPackageManager();
             PackageInfo current = pm.getPackageInfo(c.getPackageName(), flags), next = pm.getPackageArchiveInfo(f.getPath(), flags);
@@ -39,9 +40,21 @@ final class Updates {
         try { return UpdatePolicy.receipt(Net.read(new FileInputStream(receipt(c)), 256)); }
         catch (Exception e) { return null; }
     }
-    static synchronized boolean ready(Context c) { return valid(c, apk(c), saved(c)); }
-    static synchronized ParcelFileDescriptor openVerified(Context c) throws FileNotFoundException {
-        if (c == null || !ready(c)) throw new FileNotFoundException("APK non vérifié");
+    static synchronized boolean ready(Context c) { return verifiedUri(c) != null; }
+    static synchronized Uri verifiedUri(Context c) {
+        if (c == null) return null;
+        UpdatePolicy.Release r = saved(c);
+        return valid(c, apk(c), r) ? ApkProvider.uri(r) : null;
+    }
+    // Metadata alone is not verification. The content is revalidated at every open.
+    static synchronized UpdatePolicy.Release offered(Context c, Uri u) {
+        if (c == null || u == null) return null;
+        UpdatePolicy.Release r = saved(c);
+        return r != null && r.matchesInstallPath(u.getEncodedPath()) && ApkProvider.uri(r).equals(u) ? r : null;
+    }
+    static synchronized ParcelFileDescriptor openVerified(Context c, Uri u) throws FileNotFoundException {
+        UpdatePolicy.Release r = offered(c, u);
+        if (r == null || !valid(c, apk(c), r)) throw new FileNotFoundException("APK non vérifié ou remplacé");
         // Same monitor as promotion: validation and descriptor refer to the same file.
         return ParcelFileDescriptor.open(apk(c), ParcelFileDescriptor.MODE_READ_ONLY);
     }
@@ -49,9 +62,18 @@ final class Updates {
         if (f.exists() && !f.delete()) throw new IOException("Suppression impossible");
     }
     private static void invalidate(Context c) throws IOException {
-        c.revokeUriPermission(ApkProvider.URI, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        UpdatePolicy.Release old = saved(c);
+        // Remove the authority to serve the file before best-effort platform cleanup.
+        // Even if revocation fails, offered() now rejects every old URI.
         remove(receipt(c));
+        Notifications.clearUpdate(c);
+        if (old != null) revoke(c, ApkProvider.uri(old));
+        revoke(c, ApkProvider.LEGACY_URI);
         remove(apk(c));
+    }
+    private static void revoke(Context c, Uri u) {
+        try { c.revokeUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (RuntimeException ignored) { /* no receipt means no new file access */ }
     }
     static void cleanup(Context c) {
         synchronized (DOWNLOAD) {
@@ -80,6 +102,9 @@ final class Updates {
         synchronized (DOWNLOAD) { return download(c); }
     }
     private static String download(Context c) throws Exception {
+        String installed = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        // Never contact the production distribution channel from an experimental build.
+        if (!UpdatePolicy.eligible(c.getPackageName(), installed)) return "Canal officiel indisponible pour cette version.";
         HttpsURLConnection con;
         Net.Budget metadataBudget = new Net.Budget(15000);
         try { con = Net.get(API, false, metadataBudget); }
@@ -92,7 +117,6 @@ final class Updates {
         finally { con.disconnect(); }
         String tag = string(json, "tag_name");
         if (bool(json, "draft") || bool(json, "prerelease")) return "Aucune mise à jour stable disponible.";
-        String installed = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
         if (!tag.startsWith("v") || !UpdatePolicy.newer(tag.substring(1), installed)) return "Aucune version plus récente.";
         JSONArray assets = json.getJSONArray("assets");
         JSONObject asset = null;
@@ -109,7 +133,7 @@ final class Updates {
                 string(asset, "browser_download_url"), string(asset, "digest"), integer(asset, "size"));
         synchronized (Updates.class) {
             if (r.same(saved(c)) && valid(c, apk(c), r)) {
-                Notifications.update(c); return "Mise à jour vérifiée, prête à installer";
+                return "Mise à jour vérifiée, prête à installer";
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             invalidate(c);

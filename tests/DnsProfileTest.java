@@ -1,0 +1,52 @@
+package fr.bloquepub.app;
+import java.io.*;
+import java.net.SocketTimeoutException;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** No real network traffic or user query data. */
+public final class DnsProfileTest {
+    static int checks;
+    static void ok(boolean b){if(!b)throw new AssertionError("DNS profile #"+(checks+1));checks++;}
+    interface Run {void go()throws IOException;}
+    static void fail(Class<? extends IOException> type,Run run)throws IOException{
+        try{run.go();throw new AssertionError("expected failure");}catch(IOException e){ok(type.isInstance(e));}
+    }
+    public static void main(String[] args)throws Exception{
+        byte[] q=NetworkTest.query();AtomicLong time=new AtomicLong();
+        for(Net.DnsProfile profile:Net.DnsProfile.values()){
+            List<String> calls=new ArrayList<>();Net.Budget budget=new Net.Budget(12000,time::get);
+            byte[] good=NetworkTest.answer(q,10);
+            byte[] result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);ok(b==budget);ok(query==q);return good;});
+            ok(result==good);ok(calls.size()==1);String primary=calls.get(0);calls.clear();
+            result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);if(calls.size()==1)throw new SocketTimeoutException();return good;});
+            ok(result==good);ok(calls.size()==2);ok(calls.get(0).equals(primary));String secondary=calls.get(1);ok(!primary.equals(secondary));
+            if(profile==Net.DnsProfile.STANDARD){ok(primary.equals("https://cloudflare-dns.com/dns-query"));ok(secondary.equals("https://dns.google/dns-query"));}
+            else{ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://protective.joindns4.eu/dns-query"));}
+            for(int code:new int[]{0,2,3,5}){
+                calls.clear();byte[] negative=Dns.error(q,Dns.question(q),code);
+                result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);return negative;});
+                ok(result==negative);ok(calls.size()==(profile==Net.DnsProfile.STANDARD&&(code==2||code==5)?2:1));
+            }
+            // A valid sinkhole answer is not retried or classified as a local block.
+            byte[] sink=good.clone();Arrays.fill(sink,sink.length-4,sink.length,(byte)0);
+            calls.clear();result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);return sink;});ok(result==sink);ok(calls.size()==1);
+            // Standard route preserves a DNS error when the second transport fails.
+            // Candidate returns it immediately rather than bypassing a possible policy refusal.
+            byte[] refusal=Dns.error(q,Dns.question(q),5);calls.clear();
+            result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);if(calls.size()==1)return refusal;throw new IOException();});
+            ok(result==refusal);ok(calls.size()==(profile==Net.DnsProfile.STANDARD?2:1));
+            calls.clear();byte[] wrong=good.clone();wrong[0]^=1;
+            result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);return calls.size()==1?wrong:good;});ok(result==good);ok(calls.size()==2);
+            calls.clear();fail(IOException.class,()->Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);throw new IOException();}));ok(calls.equals(Arrays.asList(primary,secondary)));
+            calls.clear();fail(InterruptedIOException.class,()->Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);throw new InterruptedIOException();}));ok(calls.size()==1);
+            calls.clear();try{fail(InterruptedIOException.class,()->Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);Thread.currentThread().interrupt();return good;}));ok(calls.size()==1);}finally{Thread.interrupted();}
+            calls.clear();fail(IOException.class,()->Net.resolveProfile(new byte[0],profile,budget,(url,query,b)->{calls.add(url);return good;}));ok(calls.isEmpty());
+            calls.clear();AtomicLong deadline=new AtomicLong();Net.Budget shortBudget=new Net.Budget(1,deadline::get);
+            fail(SocketTimeoutException.class,()->Net.resolveProfile(q,profile,shortBudget,(url,query,b)->{calls.add(url);deadline.set(2_000_000L);return good;}));ok(calls.size()==1);
+            calls.clear();deadline.set(0);Net.Budget errorBudget=new Net.Budget(1,deadline::get);
+            fail(SocketTimeoutException.class,()->Net.resolveProfile(q,profile,errorBudget,(url,query,b)->{calls.add(url);deadline.set(2_000_000L);throw new IOException();}));ok(calls.size()==1);
+        }
+        System.out.println("Profils DNS : "+checks+" assertions OK (secours cloisonnés, annulation et budget)");
+    }
+}

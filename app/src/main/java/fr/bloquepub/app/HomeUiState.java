@@ -2,11 +2,17 @@ package fr.bloquepub.app;
 
 /** Presentation only: never starts, stops or changes the VPN. */
 enum HomeUiState {
-    ACTIVE, PAUSED, STARTING, RECONNECTING, DEGRADED, DNS_OUTAGE, DNS_OUTAGE_UDP_ONLY, INCIDENT, TRANSITION;
+    ACTIVE, PAUSED, STARTING, RECONNECTING, DEGRADED, DNS_OUTAGE, DNS_OUTAGE_UDP_ONLY, INCIDENT, TRANSITION,
+    /** 21f76 (Q26): Android strict "Private DNS" sends queries to another service; nothing is filtered. */
+    BYPASSED;
 
     static HomeUiState resolve(boolean active, boolean recovering, TcpHealth.State tcp, boolean hasError, boolean dnsOutage) {
+        return resolve(active, recovering, tcp, hasError, dnsOutage, false);
+    }
+    static HomeUiState resolve(boolean active, boolean recovering, TcpHealth.State tcp, boolean hasError, boolean dnsOutage, boolean privateDnsBypass) {
         if (recovering) return RECONNECTING;
         if (!active) return hasError ? INCIDENT : PAUSED;
+        if (privateDnsBypass) return BYPASSED;
         if (dnsOutage) return tcp==TcpHealth.State.DEGRADED ? DNS_OUTAGE_UDP_ONLY : DNS_OUTAGE;
         switch (tcp) {
             case READY: return ACTIVE;
@@ -25,7 +31,8 @@ enum HomeUiState {
             case ACTIVE: return Tone.ACTIVE;
             case DEGRADED:
             case DNS_OUTAGE:
-            case DNS_OUTAGE_UDP_ONLY: return Tone.WARNING;
+            case DNS_OUTAGE_UDP_ONLY:
+            case BYPASSED: return Tone.WARNING;
             case INCIDENT: return Tone.ERROR;
             case STARTING:
             case RECONNECTING:
@@ -35,6 +42,24 @@ enum HomeUiState {
         }
     }
 
+    /** The tunnel being READY is necessary but not sufficient for an affirmative summary. */
+    enum Coverage { UNCONFIRMED, BOTH, PARTIAL, NONE }
+    Coverage coverage(boolean settled, boolean loaded, boolean advertising, boolean security) {
+        if(!full()||!settled||!loaded)return Coverage.UNCONFIRMED;
+        if(advertising&&security)return Coverage.BOTH;
+        if(advertising||security)return Coverage.PARTIAL;
+        return Coverage.NONE;
+    }
+    Tone displayTone(Coverage coverage) {
+        if(!full())return tone();
+        switch(coverage){
+            case BOTH:return Tone.ACTIVE;
+            case PARTIAL:return Tone.WARNING;
+            case NONE:return Tone.PAUSED;
+            default:return Tone.INFO;
+        }
+    }
+
     boolean full() { return this == ACTIVE; }
-    boolean warning() { return this == DNS_OUTAGE || this == DNS_OUTAGE_UDP_ONLY || this == DEGRADED || this == INCIDENT; }
+    boolean warning() { return this == DNS_OUTAGE || this == DNS_OUTAGE_UDP_ONLY || this == DEGRADED || this == INCIDENT || this == BYPASSED; }
 }

@@ -1,0 +1,11 @@
+# Example only — fill after PO authorization. No secret in this file.
+name = "pepouz-crash"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+# Persistent logs and traces disabled: request bodies and IPs are never logged by this Worker.
+[observability]
+enabled = false
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "TO_BE_CREATED_BY_PO"

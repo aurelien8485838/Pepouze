@@ -1,0 +1,63 @@
+# Workflow for the dedicated public repository `pepouz-listes` (AR-3). NOT pushed: gesture G3.
+# Runs every 6 hours (Q38/Q39); signs with the DELEGATED online keys only (AR-1 c).
+name: produce-signed-feeds
+on:
+  schedule: [{cron: '17 */6 * * *'}]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency: {group: produce-signed-feeds, cancel-in-progress: false}
+jobs:
+  produce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5, pin from scripts/action-pins.json
+        with:
+          path: listes
+          fetch-depth: 1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: aurelien8485838/Pepouze
+          ref: ${{ vars.PEPOUZE_TOOLS_SHA }}
+          path: tools
+          fetch-depth: 1
+      - name: Download declared sources (fixed HTTPS, bounded)
+        run: |
+          set -euo pipefail
+          mkdir -p in
+          python3 - <<'PY'
+          import json, subprocess
+          cfg = json.load(open('listes/sources.json'))
+          for fam in ('advertising', 'security'):
+              for s in cfg[fam]['inputs']:
+                  assert s['url'].startswith('https://')
+                  subprocess.run(['curl', '--fail', '--proto', '=https', '--tlsv1.2', '--max-filesize', '33554432',
+                                  '--max-time', '120', '-sS', '-o', f"in/{fam}-{s['name']}.txt", s['url']], check=True)
+          PY
+      - name: Produce and sign (refuses on any gate)
+        env:
+          ONLINE_SECURITY_KEY: ${{ secrets.ONLINE_SECURITY_KEY }}
+          ONLINE_ADVERTISING_KEY: ${{ secrets.ONLINE_ADVERTISING_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077; keys=$(mktemp -d); trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$ONLINE_SECURITY_KEY" > "$keys/security.pem"; printf '%s\n' "$ONLINE_ADVERTISING_KEY" > "$keys/advertising.pem"
+          git -C listes fetch --depth 1 origin gh-pages && git -C listes worktree add site origin/gh-pages
+          psl_sha=$(cat listes/psl.sha256)   # reviewed suffix list committed by the PO
+          for fam in advertising security; do
+            args=$(python3 -c "import json;c=json.load(open('listes/sources.json'))['$fam'];print(' '.join(f\"--input {s['name']}=in/$fam-{s['name']}.txt={s['format']}\" for s in c['inputs']))")
+            sid=$(python3 -c "import json;print(json.load(open('listes/sources.json'))['$fam']['source_id'])")
+            set +e; python3 tools/scripts/produce-signed-feeds.py --family $fam --source-id $sid $args \
+              --psl listes/psl.dat --psl-sha256 "$psl_sha" --delegated-key "$keys/$fam.pem" \
+              --site listes/site --state listes/site/state.json; code=$?; set -e
+            if [ $code -ne 0 ] && [ $code -ne 3 ]; then echo "::error::$fam refused"; exit 1; fi
+          done
+          # Fixed delegation routes read by phones (21f80 online renewal); copied unchanged.
+          cp listes/delegation-security.txt listes/delegation-advertising.txt listes/site/
+      - name: Publish (gh-pages, body before manifest already ordered by the tool)
+        run: |
+          set -euo pipefail
+          cd listes/site
+          git add -A && git -c user.name=pepouz-listes -c user.email=noreply@invalid commit -m "signed feeds $(date -u +%FT%TZ)" || exit 0
+          git push origin HEAD:gh-pages

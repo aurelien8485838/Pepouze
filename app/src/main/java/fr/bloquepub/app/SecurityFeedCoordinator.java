@@ -14,6 +14,7 @@ final class SecurityFeedCoordinator {
     interface Download { byte[] fetch(String endpoint, SecurityFeedManifest manifest) throws IOException; }
     private final String source, endpoint;
     private final Trust trust;
+    private final SecurityFeedManifest.Family family;
     private final PublicKey key;
     private final SecurityFeedStore store;
     private final Path operationLock;
@@ -24,8 +25,13 @@ final class SecurityFeedCoordinator {
     /** Local trust configuration, not metadata supplied by the feed. */
     static final class Trust {
         final String source, endpoint;
+        final SecurityFeedManifest.Family family;
         private final java.math.BigInteger modulus, exponent;
         Trust(String source, String endpoint, PublicKey key) throws IOException {
+            this(source,endpoint,key,SecurityFeedManifest.Family.SECURITY);
+        }
+        Trust(String source,String endpoint,PublicKey key,SecurityFeedManifest.Family family)throws IOException {
+            this.family=Objects.requireNonNull(family);
             SecurityFeedTransport.authorized(endpoint, endpoint);
             if (source == null || !source.matches("[a-z0-9][a-z0-9-]{0,63}") ||
                     !(key instanceof java.security.interfaces.RSAPublicKey))
@@ -37,7 +43,7 @@ final class SecurityFeedCoordinator {
             this.source = source; this.endpoint = endpoint;
         }
         boolean matches(Trust other) {
-            return other != null && source.equals(other.source) && endpoint.equals(other.endpoint)
+            return other != null && family==other.family && source.equals(other.source) && endpoint.equals(other.endpoint)
                     && modulus.equals(other.modulus) && exponent.equals(other.exponent);
         }
     }
@@ -48,16 +54,32 @@ final class SecurityFeedCoordinator {
                 (url, manifest) -> SecurityFeedTransport.download(url, url, manifest));
     }
 
-    // Test seam; only the constructor above is intended for future production wiring.
+    /** Transport-backed acquisition; callers must supply locally approved trust and family. */
+    SecurityFeedCoordinator(Path directory,String source,String endpoint,PublicKey key,
+                            Set<String> base,Set<String> exceptions,LongSupplier clock,
+                            SecurityFeedManifest.Family family)throws IOException {
+        this(directory,source,endpoint,key,base,exceptions,clock,
+                (url,manifest)->SecurityFeedTransport.download(url,url,manifest),family);
+    }
+
+    // Test seam; transport-backed constructors above are intended for future production wiring.
     SecurityFeedCoordinator(Path directory, String source, String endpoint, PublicKey key,
                             Set<String> base, Set<String> exceptions, LongSupplier clock, Download download) throws IOException {
-        this.trust = new Trust(source, endpoint, key);
+        this(directory,source,endpoint,key,base,exceptions,clock,download,SecurityFeedManifest.Family.SECURITY);
+    }
+
+    /** Explicit family; advertising acquisition is staging only, never a security publication. */
+    SecurityFeedCoordinator(Path directory,String source,String endpoint,PublicKey key,
+                            Set<String> base,Set<String> exceptions,LongSupplier clock,Download download,
+                            SecurityFeedManifest.Family family)throws IOException {
+        this.family=Objects.requireNonNull(family);
+        this.trust = new Trust(source, endpoint, key,family);
         this.source = source; this.endpoint = endpoint; this.key = key;
         this.clock = Objects.requireNonNull(clock); this.download = Objects.requireNonNull(download);
         this.base = Collections.unmodifiableSet(new HashSet<>(base));
         this.exceptions = Collections.unmodifiableSet(new HashSet<>(exceptions));
-        this.store = new SecurityFeedStore(directory, source, key);
-        this.operationLock = directory.toRealPath().resolve("security-refresh.lock");
+        this.store = new SecurityFeedStore(directory, source, key,family);
+        this.operationLock = directory.toRealPath().resolve(family==SecurityFeedManifest.Family.SECURITY?"security-refresh.lock":"advertising-refresh.lock");
     }
 
     /** On any error, do not publish; recover explicitly from the authenticated disk record. */
@@ -80,7 +102,7 @@ final class SecurityFeedCoordinator {
         byte[] sig = signature == null ? null : signature.clone();
         long now = clock.getAsLong();
         SecurityFeedManifest.requireFresh(expires, now);
-        SecurityFeedManifest m = SecurityFeedManifest.verify(source, key, store.floor(), now,
+        SecurityFeedManifest m = SecurityFeedManifest.verify(family,source, key, store.floor(), now,
                 declaredSource, sequence, expires, length, hash, sig);
         // Authentication and rollback-floor parsing can take time; recheck before opening the connection.
         SecurityFeedManifest.requireFresh(m.expires(),clock.getAsLong());
@@ -92,9 +114,14 @@ final class SecurityFeedCoordinator {
             if (!MessageDigest.isEqual(m.digest(), MessageDigest.getInstance("SHA-256").digest(body)))
                 throw new IOException("Invalid security download digest");
         } catch (NoSuchAlgorithmException e) { throw new IOException(e); }
-        // Preflight exact union capacity without building a disposable packed index.
-        // Store independently revalidates signature and body.
-        SecurityDomainFeed.validateCapacity(inputs == null ? base : inputs.deny, inputs == null ? exceptions : inputs.allow, SecurityDomainFeed.read(new ByteArrayInputStream(body)));
+        // Bound both independent layers before committing; the store revalidates signature/body.
+        Set<String> domains=SecurityDomainFeed.read(new ByteArrayInputStream(body));
+        if(family==SecurityFeedManifest.Family.ADVERTISING) {
+            // Signed advertising rules replace the previous downloaded corpus, not the security layer.
+            // Final merged capacity is checked by the runtime before any future publication.
+            SecurityDomainFeed.validateCapacity(domains,exceptions,Collections.emptySet());
+        } else SecurityDomainFeed.validateCapacity(inputs == null ? base : inputs.originalDeny, inputs == null ? exceptions : inputs.allow,
+                domains,inputs == null ? Collections.emptySet() : inputs.securityAllow);
         RuleParser.checkInterrupted();
         store.commit(clock.getAsLong(), sequence, expires, hash, sig, body);
     }
@@ -109,6 +136,113 @@ final class SecurityFeedCoordinator {
             gate.requireInstalled(inputs);
             updateLocked(declaredSource,sequence,expires,length,digest,signature,inputs);
             gate.publish(inputs,recoverCandidate(inputs),clock);
+        }
+    }
+
+    enum RenewalResult { UPDATED, UNCHANGED, RECOVERED }
+
+    /** Periodic checks may legitimately receive the identical signed declaration.
+     * Accept equality only against the authenticated disk record and the pinned key.
+     * Explicit update/commit remains strictly increasing; no expiry extension at equal sequence. */
+    synchronized RenewalResult renewCurrent(SecurityRulePublication gate, SecurityRulePublication.Inputs inputs,
+                                            SecurityManifestWire.Declaration declaration)throws IOException {
+        gate.requireTrust(trust);
+        RuleParser.checkInterrupted();
+        if(declaration.family!=SecurityFeedManifest.Family.SECURITY)throw new IOException("Wrong renewal family");
+        try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
+            gate.requireInstalled(inputs);
+            long now=clock.getAsLong();
+            SecurityFeedManifest.requireFresh(declaration.expires,now);
+            SecurityFeedManifest previous=store.authenticatedManifest();
+            long floor=previous==null?0:previous.sequence();
+            if(floor>0&&declaration.sequence==floor){
+                // Authenticate even an unchanged declaration. A matching sequence alone is not trust.
+                SecurityFeedManifest same=SecurityFeedManifest.verify(source,key,floor-1,now,
+                        declaration.source,declaration.sequence,declaration.expires,declaration.length,
+                        declaration.digest(),declaration.signature());
+                if(!previous.sameRecord(same))throw new IOException("Conflicting security declaration at same sequence");
+                RuleParser.checkInterrupted();
+                if(gate.alreadyApplied(inputs,same,clock))return RenewalResult.UNCHANGED;
+                // The record may have been committed before an interrupted publication. Recover
+                // without downloading or rewriting the body. The generation gate rechecks freshness.
+                Candidate candidate=recoverCandidate(inputs);
+                if(!same.sameRecord(candidate.manifest))throw new IOException("Security record changed during renewal");
+                gate.publish(inputs,candidate,clock);
+                return RenewalResult.RECOVERED;
+            }
+            // Older sequences and invalid signatures are still rejected by the strict path.
+            updateLocked(declaration.source,declaration.sequence,declaration.expires,declaration.length,
+                    declaration.digest(),declaration.signature(),inputs);
+            gate.publish(inputs,recoverCandidate(inputs),clock);
+            return RenewalResult.UPDATED;
+        }
+    }
+
+    /** Stage a signed advertising record without exposing it to the active index.
+     * Equality is accepted only with the same authenticated fresh declaration. */
+    synchronized RenewalResult renewAdvertising(SecurityManifestWire.Declaration declaration)throws IOException {
+        if(family!=SecurityFeedManifest.Family.ADVERTISING||declaration.family!=family)
+            throw new IOException("Wrong advertising renewal family");
+        RuleParser.checkInterrupted();
+        try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
+            long now=clock.getAsLong();
+            SecurityFeedManifest previous=store.authenticatedManifest();
+            long floor=previous==null?0:previous.sequence();
+            if(floor>0&&declaration.sequence==floor){
+                SecurityFeedManifest same=SecurityFeedManifest.verify(family,source,key,floor-1,now,
+                        declaration.source,declaration.sequence,declaration.expires,declaration.length,
+                        declaration.digest(),declaration.signature());
+                if(!previous.sameRecord(same))throw new IOException("Conflicting advertising declaration");
+                SecurityFeedManifest.requireFresh(same.expires(),clock.getAsLong());
+                RuleParser.checkInterrupted();
+                return RenewalResult.UNCHANGED;
+            }
+            updateLocked(declaration.source,declaration.sequence,declaration.expires,declaration.length,
+                    declaration.digest(),declaration.signature(),null);
+            return RenewalResult.UPDATED;
+        }
+    }
+
+    /** Fresh immutable authenticated advertising input, not a proof of publication. */
+    synchronized SecurityFeedStore.Snapshot advertisingSnapshot()throws IOException {
+        if(family!=SecurityFeedManifest.Family.ADVERTISING)throw new IOException("Wrong advertising snapshot family");
+        RuleParser.checkInterrupted();
+        try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
+            SecurityFeedStore.Snapshot snapshot=store.snapshot(clock.getAsLong());
+            SecurityFeedManifest.requireFresh(snapshot.manifest.expires(),clock.getAsLong());
+            RuleParser.checkInterrupted();
+            return snapshot;
+        }
+    }
+
+    /** Bound provenance, created only from the authenticated store under the operation lock. */
+    static final class AdvertisingRecord {
+        final Trust trust;
+        final SecurityFeedManifest manifest;
+        final Set<String> domains;
+        private AdvertisingRecord(Trust trust,SecurityFeedStore.Snapshot snapshot){
+            this.trust=trust;this.manifest=snapshot.manifest;this.domains=snapshot.domains;
+        }
+    }
+    interface AdvertisingPublisher { void publish(AdvertisingRecord record)throws IOException; }
+    /** Hold the family operation lock through publication. A missing/invalid record may be
+     * represented by null only for an explicitly permitted unavailable baseline. Never
+     * catch publication failures or retry the callback. */
+    synchronized void useAdvertisingRecord(boolean allowUnavailable,AdvertisingPublisher publisher)throws IOException {
+        if(family!=SecurityFeedManifest.Family.ADVERTISING)throw new IOException("Wrong advertising publication family");
+        Objects.requireNonNull(publisher);RuleParser.checkInterrupted();
+        try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
+            AdvertisingRecord record;
+            try {
+                SecurityFeedStore.Snapshot snapshot=store.snapshot(clock.getAsLong());
+                SecurityFeedManifest.requireFresh(snapshot.manifest.expires(),clock.getAsLong());
+                record=new AdvertisingRecord(trust,snapshot);
+            }catch(IOException unavailable){
+                if(!allowUnavailable||unavailable instanceof InterruptedIOException||Thread.currentThread().isInterrupted())throw unavailable;
+                record=null;
+            }
+            RuleParser.checkInterrupted();
+            publisher.publish(record);
         }
     }
 
@@ -130,9 +264,9 @@ final class SecurityFeedCoordinator {
 
     private Candidate recoverCandidate(SecurityRulePublication.Inputs inputs) throws IOException {
         RuleParser.checkInterrupted();
+        if(family!=SecurityFeedManifest.Family.SECURITY)throw new IOException("Advertising record is not a security candidate");
         SecurityFeedStore.Snapshot snapshot = store.snapshot(clock.getAsLong());
-        FilterIndex result = SecurityDomainFeed.candidate(inputs == null ? base : inputs.deny,
-                inputs == null ? exceptions : inputs.allow, snapshot.domains);
+        FilterIndex result = inputs==null?SecurityDomainFeed.candidate(base,exceptions,snapshot.domains):inputs.protectedIndex(snapshot.domains);
         RuleParser.checkInterrupted();
         long currentSequence = store.floor();
         long now = clock.getAsLong();

@@ -8,11 +8,11 @@ q = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(q)
 
 class Preflight(unittest.TestCase):
-    def inspect(self, data):
+    def inspect(self, data, family="security"):
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d) / 'feed.txt'
             p.write_bytes(data)
-            return q.inspect(p)
+            return q.inspect(p, family=family)
 
     def test_valid(self):
         r = self.inspect(b'# synthetic\r\nBAD.example\r\nbad.example\nother.example')
@@ -30,7 +30,17 @@ class Preflight(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.inspect(b'x'*(q.MAX_BYTES+1))
         with self.assertRaises(ValueError):
-            self.inspect(b''.join(f'd{i}.example\n'.encode() for i in range(q.MAX_DOMAINS+1)))
+            self.inspect(b''.join(f'd{i}.example\n'.encode() for i in range(q.SECURITY_MAX_DOMAINS+1)))
+
+    def test_family_boundaries(self):
+        for family, cap in [('security',150000), ('advertising',100000)]:
+            body = b''.join(f'd{i}.example\n'.encode() for i in range(cap))
+            with self.subTest(family=family):
+                self.assertEqual(self.inspect(body, family)['unique_domains'], cap)
+                with self.assertRaises(ValueError):
+                    self.inspect(body+b'overflow.example\n', family)
+        with self.assertRaises(ValueError):
+            self.inspect(b'bad.example\n', 'unknown')
 
 if __name__ == '__main__':
     unittest.main()

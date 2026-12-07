@@ -26,6 +26,11 @@ public final class UpdatePolicyTest {
     public static void main(String[] args) throws Exception {
         UpdatePolicy.Release r = release(DIGEST, 123);
         ok(r.url().equals("https://github.com/aurelien8485838/Pepouze/releases/download/v1.7.1/BloquePub.apk")); ok(r.url().equals(URL)); ok(r.same(UpdatePolicy.receipt(r.receipt().getBytes(StandardCharsets.US_ASCII))));
+        ok(r.matchesInstallPath("/v1.7.1/"+"a".repeat(64)+"/123/BloquePub.apk"));
+        ok(r.matchesInstallPath(UpdatePolicy.receipt(r.receipt().getBytes(StandardCharsets.US_ASCII)).installPath()));
+        for(String path:new String[]{null,"/BloquePub.apk",r.installPath()+"?x=1",r.installPath()+"/",r.installPath().replace("v1.7.1","v1.7.2"),r.installPath().replace("/123/","/124/"),r.installPath().replace("/v1","/%761"),r.installPath().replace("a".repeat(64),"b".repeat(64))})ok(!r.matchesInstallPath(path));
+        ok(!release("sha256:"+"b".repeat(64),123).matchesInstallPath(r.installPath()));
+        ok(!release(DIGEST,124).matchesInstallPath(r.installPath()));
         ok(!r.same(release("sha256:" + "b".repeat(64), 123))); ok(!r.same(release(DIGEST, 124)));
         for (String v : new String[]{null, "", "2.0.", "2.bad.0", "2.0.0.1", "02.0.0", "2.0.-1", "2.0.2147483648", "2.0.0\n", "2.0.+1", "２.０.０"}) {
             ok(!UpdatePolicy.newer(v,"1.7.0")); ok(!UpdatePolicy.newer("3.0.0",v));
@@ -47,6 +52,10 @@ public final class UpdatePolicyTest {
         rejected(()->UpdatePolicy.release(TAG,false,true,UpdatePolicy.NAME,"uploaded",URL,DIGEST,123));
         rejected(()->UpdatePolicy.release(TAG,false,false,"other.apk","uploaded",URL,DIGEST,123));
         rejected(()->UpdatePolicy.release(TAG,false,false,UpdatePolicy.NAME,"new",URL,DIGEST,123));
+        ok(UpdatePolicy.eligible(PKG,"1.7.0"));
+        for(String pkg:new String[]{null,"",PKG+".experimental",PKG+".debug","other"})ok(!UpdatePolicy.eligible(pkg,"1.7.0"));
+        for(String ver:new String[]{null,"", "1.7.0-experimental", "1.7.0-beta", "v1.7.0"})ok(!UpdatePolicy.eligible(PKG,ver));
+        ok(!UpdatePolicy.identity(r,PKG+".experimental",PKG+".experimental","1.7.0",V,27,28,SIGN,SIGN));
         ok(identity(r,PKG,V,28,SIGN));
         ok(!identity(r,"other",V,28,SIGN)); ok(!identity(r,PKG,"1.7.2",29,SIGN));
         ok(!identity(r,PKG,V,27,SIGN)); ok(!identity(r,PKG,V,26,SIGN));

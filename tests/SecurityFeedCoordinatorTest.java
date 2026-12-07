@@ -11,6 +11,12 @@ public final class SecurityFeedCoordinatorTest {
     interface Attempt { void run() throws Exception; }
     static void ok(boolean b) { if (!b) throw new AssertionError("coordinator " + checks); checks++; }
     static void reject(Attempt a) throws Exception { try { a.run(); throw new AssertionError("accepted invalid update"); } catch (IOException e) { checks++; } }
+    static SecurityManifestWire.Declaration declaration(KeyPair key,SecurityFeedManifest.Family family,long seq,long expires,byte[] body)throws Exception {
+        byte[] hash=SecurityFeedStoreTest.hash(body);
+        Signature signer=Signature.getInstance("SHA256withRSA"); signer.initSign(key.getPrivate());
+        signer.update(SecurityFeedManifest.canonical(family,"synthetic",seq,expires,body.length,hash));
+        return SecurityManifestWire.decode(family,SecurityManifestWire.encode(family,"synthetic",seq,expires,body.length,hash,signer.sign()));
+    }
     public static void main(String[] args) throws Exception {
         Path dir=Files.createTempDirectory("feed-coordinator-test");
         try {
@@ -30,7 +36,7 @@ public final class SecurityFeedCoordinatorTest {
             SecurityFeedCoordinator expiredBeforeDownload=new SecurityFeedCoordinator(dir,"synthetic","https://feed.example/list",k.getPublic(),Set.of(),Set.of(),()->preflightTicks.getAndIncrement()==0?100:200,dl);
             reject(()->expiredBeforeDownload.update("synthetic",1,200,a.length,ha,sa));ok(calls.get()==0);
             reject(()->c.update("other",1,200,a.length,ha,sa)); ok(calls.get()==0);
-            c.update("synthetic",1,200,a.length,ha,sa); ok(c.recover().blocked("first.example")); ok(c.recover().blocked("ads.example")); ok(!c.recover().blocked("allow.example"));
+            c.update("synthetic",1,200,a.length,ha,sa); ok(c.recover().blocked("first.example")); ok(c.recover().blocked("ads.example")); ok(c.recover().blocked("allow.example"));
             reject(()->c.update("synthetic",1,200,a.length,ha,sa)); ok(calls.get()==1);
             body.set(b); reject(()->c.update("synthetic",2,300,b.length,hb,sa)); ok(calls.get()==1);
             body.set(a); reject(()->c.update("synthetic",2,300,b.length,hb,sb)); ok(c.recover().blocked("first.example"));
@@ -74,7 +80,63 @@ public final class SecurityFeedCoordinatorTest {
             reject(()->finalExpiry.publishCurrent(v->{throw new AssertionError("expired publication");}));
             now.set(400); reject(reopened::recover);
             reject(()->new SecurityFeedCoordinator(dir,"synthetic","http://feed.example/list",k.getPublic(),Set.of(),Set.of(),now::get,dl));
-            System.out.println("SecurityFeedCoordinator: "+checks+" assertions OK");
+            // Independent advertising acquisition; never usable as a security publication.
+            now.set(100);
+            SecurityFeedManifest.Family ad=SecurityFeedManifest.Family.ADVERTISING;
+            AtomicInteger adCalls=new AtomicInteger();
+            SecurityFeedCoordinator ads=new SecurityFeedCoordinator(dir,"synthetic","https://feed.example/list",k.getPublic(),Set.of("old.example"),Set.of(),now::get,(url,m)->{ok(m.family()==ad);adCalls.incrementAndGet();return body.get();},ad);
+            body.set(a);
+            SecurityManifestWire.Declaration ad1=declaration(k,ad,1,200,a);
+            reject(ads::advertisingSnapshot);
+            reject(()->ads.renewAdvertising(declaration(k,SecurityFeedManifest.Family.SECURITY,1,200,a)));
+            ok(adCalls.get()==0);
+            ok(ads.renewAdvertising(ad1)==SecurityFeedCoordinator.RenewalResult.UPDATED);
+            ok(adCalls.get()==1);
+            SecurityFeedStore.Snapshot snap=ads.advertisingSnapshot();
+            ok(snap.manifest.family()==ad&&snap.manifest.sequence()==1);
+            ok(snap.domains.contains("first.example")&&!snap.domains.contains("old.example"));
+            ok(ads.renewAdvertising(ad1)==SecurityFeedCoordinator.RenewalResult.UNCHANGED);
+            ok(adCalls.get()==1);
+            reject(()->ads.renewAdvertising(declaration(k,ad,1,201,a)));
+            reject(()->ads.renewAdvertising(declaration(k,ad,1,200,b)));
+            reject(()->ads.renewAdvertising(declaration(g.generateKeyPair(),ad,1,200,a)));
+            ok(adCalls.get()==1);
+            reject(ads::recoverCandidate);
+            reject(()->ads.publishCurrent(x->{throw new AssertionError("cross-family publication");}));
+            reject(reopened::advertisingSnapshot);
+            SecurityRulePublication gate=new SecurityRulePublication("synthetic","https://feed.example/list",k.getPublic());
+            SecurityRulePublication.Inputs installed=gate.installBase(gate.beginBaseChange(),Set.of(),Set.of());
+            reject(()->ads.publishCurrent(gate,installed));
+            reject(()->ads.updateCurrent(gate,installed,"synthetic",2,300,b.length,hb,sb));
+            reject(()->reopened.renewAdvertising(ad1));
+            body.set(b);
+            ok(ads.renewAdvertising(declaration(k,ad,2,300,b))==SecurityFeedCoordinator.RenewalResult.UPDATED);
+            ok(ads.advertisingSnapshot().domains.equals(Set.of("second.example")));
+            reject(()->ads.renewAdvertising(ad1));
+            ok(adCalls.get()==2);
+            // Same-family concurrent writer is rejected before transport; the security
+            // namespace is unaffected. Failed body must leave the last confirmed record.
+            byte[] fourth="fourth.example\n".getBytes(StandardCharsets.US_ASCII);
+            SecurityManifestWire.Declaration ad3=declaration(k,ad,3,400,fourth);
+            body.set(a);
+            reject(()->ads.renewAdvertising(ad3));
+            ok(ads.advertisingSnapshot().manifest.sequence()==2);
+            AtomicInteger rivalCalls=new AtomicInteger();
+            SecurityFeedCoordinator adRival=new SecurityFeedCoordinator(dir,"synthetic","https://feed.example/list",k.getPublic(),Set.of(),Set.of(),now::get,(url,m)->{rivalCalls.incrementAndGet();return fourth;},ad);
+            SecurityFeedCoordinator adGuard=new SecurityFeedCoordinator(dir,"synthetic","https://feed.example/list",k.getPublic(),Set.of(),Set.of(),now::get,(url,m)->{
+                try { adRival.renewAdvertising(ad3);throw new AssertionError("concurrent advertising acquisition admitted"); }
+                catch(IOException expected){ok(rivalCalls.get()==0);}
+                return fourth;
+            },ad);
+            ok(adGuard.renewAdvertising(ad3)==SecurityFeedCoordinator.RenewalResult.UPDATED);
+            ok(adRival.advertisingSnapshot().domains.equals(Set.of("fourth.example")));
+            now.set(400);
+            reject(ads::advertisingSnapshot);
+            reject(()->ads.renewAdvertising(ad3));
+            ok(adCalls.get()==3);
+            now.set(100);
+            ok(reopened.recoverCandidate().manifest.sequence()==3); // independent floor
+                        System.out.println("SecurityFeedCoordinator: "+checks+" assertions OK");
         } finally { try (java.util.stream.Stream<Path> files=Files.walk(dir)) { for(Path p: (Iterable<Path>)files.sorted(Comparator.reverseOrder())::iterator) Files.deleteIfExists(p); } }
     }
 }

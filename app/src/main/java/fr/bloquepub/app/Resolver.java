@@ -1,5 +1,6 @@
 package fr.bloquepub.app;
 import java.io.*;
+import java.net.SocketTimeoutException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -26,6 +27,11 @@ public final class Resolver {
     private void requireCurrentRules(Object expected)throws RulesChangedException {
         if(expected!=syncRules())throw new RulesChangedException();
     }
+    /** Rejected alias semantics must not trap retries behind a positive cache entry.
+     * This is a conservative eviction, not evidence of an upstream outage. */
+    synchronized void discardRejectedAnswer(byte[] q,Object expectedGeneration){
+        if(syncRules()==expectedGeneration){cache.discard(q);cache.reportOccupancy(diagnostics);}
+    }
     private void reset(){failures=0;firstFailure=-1;retryAt=0;probe=null;}
     public synchronized void networkChanged(){epoch++;cache.clear();cache.reportOccupancy(diagnostics);reset();}
     public synchronized boolean isHealthy(){return failures==0;}
@@ -44,7 +50,14 @@ public final class Resolver {
         }
         byte[] r;long started=clock.getAsLong();boolean valid=false;NetworkDiagnostics observed=diagnostics;
         try{r=upstream.resolve(q);if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(!Dns.validResponse(q,r))throw new IOException("Réponse DNS invalide");valid=true;}
-        catch(IOException | RuntimeException e){synchronized(this){if(current==epoch){if(attempt!=null&&probe==attempt)probe=null;if(!Thread.currentThread().isInterrupted()){long now=clock.getAsLong();if(failures==0)firstFailure=now;failures=Math.min(100,failures+1);if(failures>=3)retryAt=now+5000;}}}throw new IOException("Échec de résolution",e);}
+        catch(IOException | RuntimeException e){
+            // Explicit I/O cancellation can arrive without a surviving interrupt flag.
+            // A socket timeout, by contrast, is evidence of transport failure.
+            boolean cancelled=Thread.currentThread().isInterrupted()||e instanceof InterruptedIOException&&!(e instanceof SocketTimeoutException);
+            synchronized(this){if(current==epoch){if(attempt!=null&&probe==attempt)probe=null;if(!cancelled){long now=clock.getAsLong();if(failures==0)firstFailure=now;failures=Math.min(100,failures+1);if(failures>=3)retryAt=now+5000;}}}
+            if(cancelled){if(e instanceof InterruptedIOException)throw (InterruptedIOException)e;throw new InterruptedIOException("Résolution annulée");}
+            throw new IOException("Échec de résolution",e);
+        }
         finally{if(observed!=null)observed.upstream(valid,Math.max(0,clock.getAsLong()-started));}
         synchronized(this){if(current!=epoch)throw new IOException("Réseau modifié");if(Thread.currentThread().isInterrupted()){if(attempt!=null&&probe==attempt)probe=null;throw new InterruptedIOException();}reset();requireCurrentRules(policy);cache.put(q,r);cache.reportOccupancy(diagnostics);requireCurrentRules(policy);}return r;
     }

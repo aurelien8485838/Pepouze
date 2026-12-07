@@ -85,6 +85,49 @@ public final class Dns {
         }
         return -1;
     }
+    /** Decode a previously envelope-checked name, with the same bounded compression policy. */
+    private static String aliasName(byte[] r,int start)throws java.io.IOException {
+        if(skipWireName(r,start)<0)throw new java.io.IOException("Nom DNS invalide");
+        StringBuilder out=new StringBuilder(); int p=start;
+        while(true){int n=r[p++]&255;if(n==0)return out.toString().toLowerCase(Locale.ROOT);
+            if((n&192)==192){p=((n&63)<<8)|(r[p]&255);continue;}
+            if(out.length()>0)out.append('.');
+            for(int i=0;i<n;i++){int c=r[p++]&255;if(c<=32||c>=127||c=='.')throw new java.io.IOException("Nom DNS invalide");out.append((char)c);}
+        }
+    }
+    /** Parse reachable IN CNAMEs from a Resolver-validated DNS response.
+     * Only the answer section participates. No external query, persistent history,
+     * or allocations for the common response without CNAME records. The limits
+     * bound the work and fail closed as a DNS error on unsupported chains. */
+    static List<String> reachableAliases(byte[] r,Question q)throws java.io.IOException {
+        if(r==null||r.length<12||u16(r,6)==0||(r[3]&15)!=0)return Collections.emptyList();
+        if(q.end>r.length)throw new java.io.IOException("Réponse DNS invalide");
+        if(u16(r,q.end-2)!=1)return Collections.emptyList();
+        Map<String,String> aliases=null; int p=q.end, count=0;
+        for(int i=0;i<u16(r,6);i++){
+            int owner=p; p=skipWireName(r,p);
+            if(p<0||p>r.length-10)throw new java.io.IOException("Réponse DNS invalide");
+            int type=u16(r,p),cls=u16(r,p+2),len=u16(r,p+8);p+=10;
+            if(len>r.length-p)throw new java.io.IOException("Réponse DNS invalide");
+            if(type==5&&cls==1){
+                if(++count>64||len==0||skipWireName(r,p)!=p+len)throw new java.io.IOException("Alias DNS invalide");
+                String from=aliasName(r,owner),to=aliasName(r,p);
+                if(from.isEmpty()||to.isEmpty())throw new java.io.IOException("Alias DNS invalide");
+                if(aliases==null)aliases=new HashMap<>();
+                String old=aliases.putIfAbsent(from,to);
+                if(old!=null&&!old.equals(to))throw new java.io.IOException("Chaîne DNS invalide");
+            }
+            p+=len;
+        }
+        if(aliases==null||!aliases.containsKey(q.name))return Collections.emptyList();
+        List<String> targets=new ArrayList<>();String name=q.name;
+        while(aliases.containsKey(name)){
+            name=aliases.get(name);
+            if(targets.size()>=32||name.equals(q.name)||targets.contains(name))throw new java.io.IOException("Chaîne DNS invalide");
+            targets.add(name);
+        }
+        return targets;
+    }
     /** RFC 6891: without a valid OPT record the UDP payload limit is 512 bytes. */
     public static int udpSize(byte[] q){
         // Only a single additional OPT record can increase the default limit.

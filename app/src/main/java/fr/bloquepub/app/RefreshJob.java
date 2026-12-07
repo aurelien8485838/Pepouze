@@ -2,39 +2,80 @@ package fr.bloquepub.app;
 import android.app.job.*;
 import android.content.*;
 import java.util.concurrent.*;
+import static fr.bloquepub.app.RefreshPlan.*;
 public final class RefreshJob extends JobService {
-    static final int FILTER=11,APK=12,MANUAL=13;
     private final RefreshQueue executor=new RefreshQueue();
     private final java.util.Map<Integer,FutureTask<?>> running=new java.util.HashMap<>();
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
-    static void schedule(Context c){JobScheduler j=c.getSystemService(JobScheduler.class);ComponentName n=new ComponentName(c,RefreshJob.class);
-        if(j.getPendingJob(FILTER)==null)j.schedule(new JobInfo.Builder(FILTER,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(6*3600000L).setPersisted(true).build());
-        if(j.getPendingJob(APK)==null)j.schedule(new JobInfo.Builder(APK,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setPeriodic(24*3600000L).setPersisted(true).build());
+    static void schedule(Context c){
+        JobScheduler j;
+        try{j=c.getSystemService(JobScheduler.class);}catch(RuntimeException unavailable){j=null;}
+        ComponentName n=new ComponentName(c,RefreshJob.class);
+        if(!ensure(j,new JobInfo.Builder(FILTER,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(FILTER_PERIOD_MS).setPersisted(true).build()))
+            record(c,"filter_status","Actualisation automatique du filtre non programmée.");
+        if(!ensure(j,new JobInfo.Builder(APK,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
+                .setPeriodic(APK_PERIOD_MS).setPersisted(true).build()))
+            record(c,"apk_status","Vérification automatique de l’application non programmée.");
+        // First successful filter update, not merely first successful scheduling. Do not
+        // download an APK automatically on metered networks through the manual job.
+        try{
+            if(Rules.needsInitialFilterCheck(c)&&
+                    !ensure(j,new JobInfo.Builder(FILTER_NOW,n).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()))
+                record(c,"filter_status","Première actualisation du filtre non programmée.");
+        }catch(RuntimeException unavailable){record(c,"filter_status","Première actualisation du filtre indisponible.");}
+    }
+    private static boolean ensure(JobScheduler j,JobInfo job){
+        if(j==null)return false;
+        try{return j.getPendingJob(job.getId())!=null||j.schedule(job)==JobScheduler.RESULT_SUCCESS;}
+        catch(RuntimeException unavailable){return false;}
+    }
+    private static void record(Context c,String key,String value){
+        try{c.getSharedPreferences("bp",0).edit().putString(key,value).apply();}
+        catch(RuntimeException unavailable){/* no success claim */}
     }
     static boolean manual(Context c){
-        JobScheduler j=c.getSystemService(JobScheduler.class);
-        if(j.getPendingJob(MANUAL)!=null)return true;
-        c.getSharedPreferences("bp",0).edit().putString("refresh_status","En attente de connexion Internet…").apply();
         try{
-            if(j.schedule(new JobInfo.Builder(MANUAL,new ComponentName(c,RefreshJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())==JobScheduler.RESULT_SUCCESS)return true;
+            JobScheduler j=c.getSystemService(JobScheduler.class);
+            if(j!=null&&j.getPendingJob(MANUAL)!=null)return true;
+            c.getSharedPreferences("bp",0).edit().putString("refresh_status","En attente de connexion Internet…").apply();
+            if(ensure(j,new JobInfo.Builder(MANUAL,new ComponentName(c,RefreshJob.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()))return true;
             c.getSharedPreferences("bp",0).edit().putString("refresh_status","La vérification n’a pas pu démarrer.").apply();
-        }catch(RuntimeException e){c.getSharedPreferences("bp",0).edit().putString("refresh_status","Impossible de programmer la vérification.").apply();}
+        }catch(RuntimeException unavailable){record(c,"refresh_status","Impossible de programmer la vérification.");}
         return false;
     }
     @Override public boolean onStartJob(JobParameters p){
-        int id=p.getJobId();executor.cancel(running.remove(id));
+        int id=p.getJobId();if(!known(id))return false;executor.cancel(running.remove(id));
         final java.util.concurrent.FutureTask<Void> task=new java.util.concurrent.FutureTask<Void>(()->{
             boolean fail=false;
-            if(id!=APK){String outcome;
-                try{Rules.refresh(this);outcome="Filtres mis à jour.";}catch(Exception e){fail=true;outcome="Impossible de mettre à jour les filtres.";}
-                if(!Thread.currentThread().isInterrupted())getSharedPreferences("bp",0).edit().putString("filter_status",outcome).apply();
+            // Signed mode must never fall back to the unsigned historical download.
+            if(checksSigned(id)){
+                try{
+                    // Initialize even when overlap suppresses a legacy download. The
+                    // uninitialized placeholder must not select an unsigned source.
+                    boolean signed=Rules.usesSignedAdvertising(this);
+                    // The initial load may clear an invalid legacy timestamp; read it afterwards.
+                    long legacyLast=0;
+                    if(!signed)try{legacyLast=getSharedPreferences("bp",0).getLong("filters",0);}catch(RuntimeException invalid){/* retry */}
+                    if(!signed&&fetchFilters(id,legacyLast,System.currentTimeMillis())){String outcome;
+                        try{Rules.refresh(this);outcome="Filtre publicitaire mis à jour.";}catch(Exception e){fail=true;outcome="Impossible de mettre à jour le filtre publicitaire.";}
+                        if(!Thread.currentThread().isInterrupted())try{getSharedPreferences("bp",0).edit().putString("filter_status",outcome).apply();}
+                        catch(RuntimeException unavailable){fail=true;}
+                    }
+                    RuleParser.checkInterrupted();
+                    if(!Rules.maintainSigned(this,id==MANUAL))fail=true;
+                    // 21f81 (AR-4): consented crash reports, inert without a qualified recipient.
+                    CrashReportAndroid.maintain(this);
+                }catch(java.io.InterruptedIOException cancelled){throw cancelled;}
+                catch(java.io.IOException|RuntimeException unavailable){fail=true;}
             }
-            if(Thread.currentThread().isInterrupted())return null;
-            if(id!=FILTER){String outcome;
+            RuleParser.checkInterrupted();
+            if(checksApp(id)){String outcome;
                 try{outcome=Updates.check(this);}catch(Exception e){fail=true;outcome="Mise à jour indisponible ou non vérifiée.";}
                 if(!Thread.currentThread().isInterrupted())getSharedPreferences("bp",0).edit().putString("apk_status",outcome).apply();
             }
-            if(Thread.currentThread().isInterrupted())return null;
+            RuleParser.checkInterrupted();
 
             if(fail)throw new java.io.IOException("Actualisation incomplète");
             return null;

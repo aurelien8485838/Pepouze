@@ -19,15 +19,45 @@ final class SecurityFeedTransport {
     }
 
     /** Fetch untrusted envelope from a separately approved fixed HTTPS URL. */
-    static byte[] downloadManifest(String configuredEndpoint, String requestedEndpoint) throws IOException {
+    static byte[] downloadManifest(SecurityFeedManifest.Family family, String configuredEndpoint, String requestedEndpoint) throws IOException {
+        if (family == null) throw new IOException("Missing locally configured feed family");
         URL endpoint = authorized(configuredEndpoint, requestedEndpoint);
         Net.Budget budget = new Net.Budget(10_000);
         budget.check();
-        return receiveManifest(Net.open(endpoint.toExternalForm()), budget);
+        return receiveManifest(family, Net.open(endpoint.toExternalForm()), budget);
     }
 
-    static byte[] receiveManifest(HttpsURLConnection connection, Net.Budget budget) throws IOException {
+    /** 21f80: fixed-route, bounded download of a key-delegation certificate. Structure only is
+     * checked here; DelegatedTrust authenticates it with the pinned root. */
+    static byte[] downloadDelegation(String configuredEndpoint) throws IOException {
+        URL endpoint = authorized(configuredEndpoint, configuredEndpoint);
+        Net.Budget budget = new Net.Budget(10_000);
+        budget.check();
+        return receiveDelegation(Net.open(endpoint.toExternalForm()), budget);
+    }
+
+    static byte[] receiveDelegation(HttpsURLConnection connection, Net.Budget budget) throws IOException {
         try {
+            budget.configure(connection, 5000, 7000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setUseCaches(false);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            connection.setRequestProperty("Cache-Control", "no-cache, no-store");
+            if (connection.getResponseCode() != 200) throw new IOException("Delegation HTTP status rejected");
+            budget.check();
+            if (!Net.freshAge(connection.getHeaderField("Age"))) throw new IOException("Cached delegation rejected");
+            byte[] certificate = Net.read(Net.body(connection, budget, SigningKeyDelegation.MAX_BYTES), SigningKeyDelegation.MAX_BYTES);
+            budget.check();
+            if (certificate.length == 0 || !new String(certificate, java.nio.charset.StandardCharsets.US_ASCII).startsWith(SigningKeyDelegation.HEADER + "\n"))
+                throw new IOException("Invalid delegation envelope");
+            return certificate;
+        } finally { connection.disconnect(); }
+    }
+
+    static byte[] receiveManifest(SecurityFeedManifest.Family family, HttpsURLConnection connection, Net.Budget budget) throws IOException {
+        try {
+            if (family == null) throw new IOException("Missing locally configured feed family");
             budget.configure(connection, 5000, 7000);
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
@@ -39,7 +69,7 @@ final class SecurityFeedTransport {
             if (!Net.freshAge(connection.getHeaderField("Age"))) throw new IOException("Cached security manifest rejected");
             byte[] envelope = Net.read(Net.body(connection, budget, SecurityManifestWire.MAX_BYTES), SecurityManifestWire.MAX_BYTES);
             budget.check();
-            SecurityManifestWire.decode(envelope); // structural validation only; authenticate separately
+            SecurityManifestWire.decode(family, envelope); // local family, structural validation only; authenticate separately
             return envelope;
         } finally { connection.disconnect(); }
     }
@@ -72,6 +102,7 @@ final class SecurityFeedTransport {
             connection.setRequestProperty("Cache-Control", "no-cache, no-store");
             if (connection.getResponseCode() != 200) throw new IOException("Security feed HTTP status rejected");
             budget.check();
+            if (!Net.freshAge(connection.getHeaderField("Age"))) throw new IOException("Cached security feed rejected");
             String length = connection.getHeaderField("Content-Length");
             if (length != null && !length.equals(Integer.toString(manifest.length())))
                 throw new IOException("Security feed HTTP length mismatch");

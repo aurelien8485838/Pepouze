@@ -7,9 +7,13 @@ public final class NetworkDiagnostics {
     // A process starts with an empty diagnostic object, not an observed tunnel.
     // Synthetic test instances keep the same raw counter behaviour.
     private final boolean tunnel;
+    private final AdvertisingCounter lifetimeAdvertising;
+    private long advertisingBlocked;
     public NetworkDiagnostics(){this(false);}
-    private NetworkDiagnostics(boolean tunnel){this.tunnel=tunnel;}
+    private NetworkDiagnostics(boolean tunnel){this(tunnel,null);}
+    private NetworkDiagnostics(boolean tunnel,AdvertisingCounter lifetimeAdvertising){this.tunnel=tunnel;this.lifetimeAdvertising=lifetimeAdvertising;}
     static NetworkDiagnostics forTunnel(){return new NetworkDiagnostics(true);}
+    static NetworkDiagnostics forTunnel(AdvertisingCounter counter){return new NetworkDiagnostics(true,counter);}
     boolean hasTunnel(){return tunnel;}
     /** -1 means no tunnel has been established in this process. */
     long blockedForUi(){return tunnel?blocked():-1;}
@@ -48,12 +52,26 @@ public final class NetworkDiagnostics {
     }
     private static long plus(long a,long b){return Long.MAX_VALUE-a<b?Long.MAX_VALUE:a+b;}
     public synchronized void complete(int channel,boolean blocked,boolean failed,long millis){
+        completeLocked(channel,blocked,failed,millis);
+    }
+    private void completeLocked(int channel,boolean blocked,boolean failed,long millis){
         long[] r=rows[channel];r[0]=plus(r[0],1);
         if(blocked)r[1]=plus(r[1],1);
         if(failed)r[2]=plus(r[2],1);
         long ms=Math.max(0,Math.min(millis,300000));
         int bucket=0;while(ms>BOUNDS[bucket])bucket++;hist[channel][bucket]=plus(hist[channel][bucket],1);r[3]=plus(r[3],ms);r[4]=Math.max(r[4],ms);
     }
+    /** Count the final policy decision, not an intermediate generation or an upstream
+     * NXDOMAIN. Synthetic/legacy boolean-only completions never enter the lifetime counter. */
+    void completeClassified(int channel,FilterIndex.Decision decision,boolean failed,long millis){
+        boolean ad=decision==FilterIndex.Decision.ADVERTISING&&!failed;
+        synchronized(this){
+            completeLocked(channel,decision!=FilterIndex.Decision.ALLOW,failed,millis);
+            if(ad)advertisingBlocked=plus(advertisingBlocked,1);
+        }
+        if(ad&&lifetimeAdvertising!=null)lifetimeAdvertising.record();
+    }
+    synchronized long advertisingBlocked(){return advertisingBlocked;}
     public synchronized void rejected(int channel){rows[channel][5]=plus(rows[channel][5],1);}
     public synchronized void dropped(int channel){rows[channel][6]=plus(rows[channel][6],1);}
     public synchronized void invalidPacket(){invalidPacket(PacketReason.OTHER);}

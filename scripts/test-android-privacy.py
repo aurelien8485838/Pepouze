@@ -15,7 +15,7 @@ DOMAINS = {'root', 'file', 'database', 'sharedpref', 'external', 'device_root',
            'device_file', 'device_database', 'device_sharedpref'}
 
 
-def check_manifest(manifest):
+def check_manifest(manifest, allow_boot=False):
     assert {p.get(A+'name') for p in manifest.findall('uses-permission')} == {'android.permission.'+p for p in PERMISSIONS}
     assert all(p.tag == 'uses-permission' for p in manifest if p.tag.startswith('uses-permission'))
     assert len(manifest.findall('uses-permission')) == len(PERMISSIONS)
@@ -31,10 +31,18 @@ def check_manifest(manifest):
                 '.DnsVpn': ('service','true','android.permission.BIND_VPN_SERVICE'),
                 '.RefreshJob': ('service','true','android.permission.BIND_JOB_SERVICE'),
                 '.ApkProvider': ('provider','false',None)}
+    if allow_boot:
+        expected['.BootReceiver'] = ('receiver','false',None)
     actual = {c.get(A+'name'):(c.tag,c.get(A+'exported'),c.get(A+'permission'))
               for c in app if c.tag in {'activity','activity-alias','service','receiver','provider'}}
     assert actual == expected
     assert sum(c.tag in {'activity','activity-alias','service','receiver','provider'} for c in app) == len(expected)
+    if allow_boot:
+        boot = app.find('receiver')
+        assert boot.attrib == {A+'name':'.BootReceiver', A+'exported':'false'}
+        assert len(boot)==1 and boot[0].tag=='intent-filter' and not boot[0].attrib
+        assert len(boot[0])==1 and boot[0][0].tag=='action'
+        assert boot[0][0].attrib == {A+'name':'android.intent.action.BOOT_COMPLETED'} and not list(boot[0][0])
     assert app.get(A+'networkSecurityConfig') is None
     assert app.get(A+'debuggable') in (None, 'false')
     p = app.find('provider')
@@ -56,54 +64,57 @@ def check_backup(rules):
 
 
 class PrivacyPolicy(unittest.TestCase):
+    allow_boot = False
+    def assert_manifest(self, manifest):
+        check_manifest(manifest, self.allow_boot)
     def manifest(self):
         return ET.parse(MAIN/'AndroidManifest.xml').getroot()
     def rules(self):
         return ET.parse(MAIN/'res/xml/data_extraction_rules.xml').getroot()
     def test_manifest(self):
-        check_manifest(self.manifest())
+        self.assert_manifest(self.manifest())
     def test_backup(self):
         check_backup(self.rules())
     def test_permission_addition_rejected(self):
         m = self.manifest(); ET.SubElement(m,'uses-permission',{A+'name':'android.permission.READ_CONTACTS'})
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_exported_test_center_rejected(self):
         m = self.manifest(); m.find("application/activity[@"+A+"name='.TestCenterActivity']").set(A+'exported','true')
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_vpn_permission_removed_rejected(self):
         m = self.manifest(); del m.find('application/service').attrib[A+'permission']
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_broad_uri_grant_rejected(self):
         m = self.manifest(); m.find('application/provider').set(A+'grantUriPermissions','true')
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_prefix_grant_rejected(self):
         m = self.manifest(); p=m.find('application/provider/grant-uri-permission'); p.attrib={A+'pathPrefix':'/'}
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_missing_transfer_exclusion_rejected(self):
         r=self.rules(); node=r.find('device-transfer'); node.remove(node.find("exclude[@domain='sharedpref']"))
         with self.assertRaises(AssertionError): check_backup(r)
     def test_cleartext_rejected(self):
         m=self.manifest();m.find('application').set(A+'usesCleartextTraffic','true')
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_permission_attributes_rejected(self):
         for attribute, value in (('maxSdkVersion','32'), ('usesPermissionFlags','neverForLocation')):
             with self.subTest(attribute=attribute):
                 m=self.manifest(); m.find('uses-permission').set(A+attribute,value)
-                with self.assertRaises(AssertionError): check_manifest(m)
+                with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_shared_uid_rejected(self):
         m=self.manifest(); m.set(A+'sharedUserId','fr.example.shared')
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_debuggable_placeholder_rejected(self):
         m=self.manifest(); m.find('application').set(A+'debuggable','${debuggable}')
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_provider_extra_path_permission_rejected(self):
         m=self.manifest(); ET.SubElement(m.find('application/provider'),'path-permission',{A+'pathPrefix':'/', A+'readPermission':'android.permission.INTERNET'})
-        with self.assertRaises(AssertionError): check_manifest(m)
+        with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_provider_extra_attributes_rejected(self):
         for key,value in (('multiprocess','true'),('readPermission','android.permission.INTERNET')):
             with self.subTest(key=key):
                 m=self.manifest(); m.find('application/provider').set(A+key,value)
-                with self.assertRaises(AssertionError): check_manifest(m)
+                with self.assertRaises(AssertionError): self.assert_manifest(m)
     def test_duplicate_backup_section_rejected(self):
         r=self.rules(); node=ET.SubElement(r,'cloud-backup'); ET.SubElement(node,'include',{'domain':'file','path':'.'})
         with self.assertRaises(AssertionError): check_backup(r)
@@ -182,8 +193,8 @@ class PrivacyPolicy(unittest.TestCase):
 
     def test_provider_read_only_source_contract(self):
         s=(JAVA/'ApkProvider.java').read_text()
-        self.assertIn('!URI.equals(u)||!"r".equals(mode)',s)
-        self.assertIn('Updates.openVerified(getContext())',s)
+        self.assertIn('if(!"r".equals(mode))',s)
+        self.assertIn('Updates.openVerified(getContext(),u)',s)
         self.assertIn('ParcelFileDescriptor.MODE_READ_ONLY',(JAVA/'Updates.java').read_text())
         self.assertEqual(s.count('throw new UnsupportedOperationException()'),3)
 
@@ -206,16 +217,30 @@ class PrivacyPolicy(unittest.TestCase):
 
     def test_update_promotion_contract(self):
         s=(JAVA/'Updates.java').read_text()
-        self.assertLess(s.index('if (!UpdatePolicy.matches(f, r))'),s.index('pm.getPackageArchiveInfo'))
+        self.assertLess(s.index('!UpdatePolicy.matches(f, r)'),s.index('pm.getPackageArchiveInfo'))
         self.assertLess(s.index('if (!valid(c, tmp, r))'),s.index('tmp.renameTo(apk(c))'))
         self.assertLess(s.index('tmp.renameTo(apk(c))'),s.index('proof.renameTo(receipt(c))'))
         self.assertIn('finally { tmp.delete(); proof.delete(); }',s)
     def test_update_rechecked_at_handoff(self):
         s=(JAVA/'Updates.java').read_text()
         handoff=s.split('ParcelFileDescriptor openVerified',1)[1].split('private static void remove',1)[0]
-        self.assertIn('!ready(c)',handoff)
+        self.assertIn('UpdatePolicy.Release r = offered(c, u);',handoff)
+        self.assertIn('r == null || !valid(c, apk(c), r)',handoff)
+        self.assertIn('r.matchesInstallPath(u.getEncodedPath()) && ApkProvider.uri(r).equals(u)',s)
         self.assertIn('return ParcelFileDescriptor.open',handoff)
-        self.assertIn('Updates.ready(app)',(JAVA/'MainActivity.java').read_text())
+        self.assertIn('Updates.verifiedUri(app)',(JAVA/'MainActivity.java').read_text())
+        self.assertIn('setDataAndType(candidate,',(JAVA/'MainActivity.java').read_text())
+    def test_update_channel_and_notification_guard(self):
+        s=(JAVA/'Updates.java').read_text()
+        self.assertLess(s.index('if (!UpdatePolicy.eligible(c.getPackageName(), installed))'),s.index('Net.get(API,'))
+        cache=s.split('if (r.same(saved(c)) && valid(c, apk(c), r))',1)[1].split('invalidate(c);',1)[0]
+        self.assertNotIn('Notifications.update(',cache)
+        invalid=s.split('private static void invalidate',1)[1].split('static void cleanup',1)[0]
+        self.assertIn('revoke(c, ApkProvider.uri(old))',invalid)
+        self.assertLess(invalid.index('remove(receipt(c))'),invalid.index('revoke(c, ApkProvider.uri(old))'))
+        self.assertIn('c.revokeUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION)',invalid)
+        self.assertIn('Notifications.clearUpdate(c);',invalid)
+        self.assertEqual(s.count('Notifications.update(c);'),1)
 
     def test_export_is_worker_only_and_content_uri(self):
         s=(JAVA/'TestCenterActivity.java').read_text().split('void onActivityResult(',1)[1].split('void onResume()',1)[0]
@@ -231,8 +256,8 @@ class PrivacyPolicy(unittest.TestCase):
     def test_recovery_budget_wiring(self):
         s=(JAVA/'DnsVpn.java').read_text()
         self.assertIn('if(retry){recoverTunnel(reason);return recovering?START_STICKY:START_NOT_STICKY;}',s)
-        self.assertIn('if(recovering)return START_STICKY;',s)
-        self.assertIn('if(!stopping&&recovering&&tun==null)startTunnel(true);',s)
+        self.assertIn('if(recovering||tun!=null)return START_STICKY;',s)
+        self.assertIn('if(!stopping&&recovering&&tun==null){if(AutoStart.canResume(this)&&AutoStart.remaining(this)==0)startTunnel(true);else applyChoice();}',s)
         self.assertIn('recovery.nextDelay(stopping||VpnService.prepare(this)!=null)',s)
     def test_recovery_notification_not_stale(self):
         s=(JAVA/'DnsVpn.java').read_text().split('void tunnelFailed(',1)[1].split('private volatile boolean stopping',1)[0]
@@ -243,7 +268,8 @@ class PrivacyPolicy(unittest.TestCase):
         self.assertIn('if(callback!=this||stopping)return;Resolver r=resolver',s)
         revoke=s.split('void onRevoke()',1)[1].split('private void closeTunnel()',1)[0]
         self.assertIn('MAIN.post(()->{if(destroyed)return;',revoke)
-        self.assertIn('void onDestroy(){destroyed=true;',s)
+        self.assertIn('void onDestroy(){synchronized(this){destroyed=true;stopping=true;}',s)
+        self.assertIn('synchronized(this){if(destroyed)return;stopping=true;AutoStart.remember(this,false);}',revoke)
         loop=s.split('private void loop(',1)[1].split('private byte[] resolveDns(',1)[0]
         self.assertNotIn('getSharedPreferences',loop)
         self.assertIn('MAIN.post(()->tunnelFailed(token,',loop)

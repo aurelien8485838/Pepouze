@@ -1,0 +1,16 @@
+{
+  "_note": "AR-2 (21f77). URLs are fixed HTTPS routes; the first run (G3) must confirm each one. A failed download refuses the whole run: the previous signed pair stays online.",
+  "advertising": {
+    "source_id": "pepouz-advertising",
+    "inputs": [
+      {"name": "adaway", "format": "hosts", "license": "CC BY 3.0", "url": "https://raw.githubusercontent.com/AdAway/adaway.github.io/master/hosts.txt"},
+      {"name": "hagezi-light", "format": "dns", "license": "GPL-3.0", "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/light.txt"}
+    ]
+  },
+  "security": {
+    "source_id": "pepouz-security",
+    "inputs": [
+      {"name": "hagezi-tif-medium", "format": "dns", "license": "GPL-3.0", "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/domains/tif.medium.txt"}
+    ]
+  }
+}

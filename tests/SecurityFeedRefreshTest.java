@@ -21,7 +21,7 @@ public final class SecurityFeedRefreshTest {
         byte[] a=data("bad.example\n"), b=data("other.example\n"), malformed=data("https://bad.example\n");
         ok(r.active().blocked("ads.example"));ok(!r.active().blocked("bad.example"));
         r.refresh(new ByteArrayInputStream(a),a.length,sha(a));
-        ok(r.active().blocked("bad.example"));ok(!r.active().blocked("safe.bad.example"));
+        ok(r.active().blocked("bad.example"));ok(r.active().blocked("safe.bad.example"));
         reject(r,new ByteArrayInputStream(a),a.length,new byte[32]);
         reject(r,new ByteArrayInputStream(a),a.length+1,sha(a));
         reject(r,new ByteArrayInputStream(a),a.length-1,sha(a));

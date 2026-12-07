@@ -29,7 +29,7 @@ final class SecurityAudit {
         boolean comparable=ready&&after!=null&&after.index==f.index&&after.downloaded==f.downloaded&&after.protection==f.protection;
         add(r,"SEC-FILTER-SOURCE",!ready?SelfTest.Status.SKIP:f.downloaded?SelfTest.Status.INFO:SelfTest.Status.WARN,
                 !ready?"Index non chargé":(f.downloaded?"Liste enregistrée et règles intégrées":"Règles intégrées seules; actualisation distante non attestée")+
-                "; blocages="+f.index.denyCount()+"; exceptions="+f.index.allowCount()+"; cyberprotection DNS : "+f.protection.description());
+                "; entrées de blocage compactées (par couche)="+f.index.denyCount()+"; entrées d’exception="+f.index.allowCount()+"; cyberprotection DNS : "+f.protection.description());
         Long timestampAfter=read(updated);
         boolean stable=comparable&&timestamp!=null&&timestamp.equals(timestampAfter);
         // Metadata is an indication, not proof of the age or authenticity of the loaded file.

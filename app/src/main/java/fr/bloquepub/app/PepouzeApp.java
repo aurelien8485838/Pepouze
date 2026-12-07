@@ -8,7 +8,9 @@ import android.os.Bundle;
 public final class PepouzeApp extends Application implements Application.ActivityLifecycleCallbacks {
     private MemoryProbe memoryProbe;
     private EnduranceProbe enduranceProbe;
-    @Override public void onCreate(){super.onCreate();memoryProbe=new MemoryProbe();enduranceProbe=new EnduranceProbe(this);registerActivityLifecycleCallbacks(this);}
+    private AdvertisingCounter advertisingCounter;
+    @Override public void onCreate(){super.onCreate();advertisingCounter=LocalAdvertisingCounter.open(this);memoryProbe=new MemoryProbe();enduranceProbe=new EnduranceProbe(this);registerActivityLifecycleCallbacks(this);}
+    AdvertisingCounter advertisingCounter(){return advertisingCounter;}
     EnduranceProbe enduranceProbe(){return enduranceProbe;}
     MemoryProbe memoryProbe(){return memoryProbe;}
     @Override public void onActivityStarted(Activity a){memoryProbe.started();}

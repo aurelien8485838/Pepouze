@@ -87,17 +87,109 @@ final class Net {
             total+=n;out.write(b,0,n);
         }
     }
+    /** Fixed routes: never cross from a protective profile to a standard one.
+     * Candidate route is NOT wired into Android until provider qualification,
+     * exception semantics and profile-scoped cache/health are complete. */
+    enum DnsProfile {
+        STANDARD("https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"),
+        PROTECTIVE_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://protective.joindns4.eu/dns-query");
+        private final String primary, secondary;
+        DnsProfile(String primary,String secondary){this.primary=primary;this.secondary=secondary;}
+    }
+    interface DnsExchange {byte[] exchange(String url,byte[] query,Budget budget)throws IOException;}
     static byte[] resolve(byte[] q)throws IOException{
-        IOException last=null;byte[] dnsFailure=null;Budget budget=new Budget(12000);
-        for(String url:new String[]{"https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"}){
-            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-            HttpsURLConnection c=null;try{budget.check();c=open(url);budget.configure(c,3000,4000);c.setUseCaches(false);c.setRequestProperty("Cache-Control","no-cache, no-store");c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/dns-message");c.setRequestProperty("Accept","application/dns-message");c.setFixedLengthStreamingMode(q.length);
-                try(OutputStream o=c.getOutputStream()){o.write(q);}
-                budget.check();if(c.getResponseCode()!=200)throw new IOException("DNS HTTPS");budget.check();
-                String mime=c.getContentType();if(mime==null||!mime.split(";",2)[0].trim().equalsIgnoreCase("application/dns-message"))throw new IOException("Type DNS invalide");
-                byte[] r=read(body(c,budget,65535),65535);if(!Dns.validResponse(q,r))throw new IOException("Réponse DNS invalide");if(!freshAge(c.getHeaderField("Age")))throw new IOException("Réponse HTTP vieillie non acceptée");if((r[3]&15)==2||(r[3]&15)==5){dnsFailure=r;continue;}return r;
-            }catch(IOException e){last=e;}finally{if(c!=null)c.disconnect();}
-        }if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(dnsFailure!=null)return dnsFailure;throw last==null?new IOException():last;
+        return resolveProfile(q,DnsProfile.STANDARD,new Budget(12000),Net::exchangeDns);
+    }
+    /** AR-5 (b): explicit, never silent. Set while the protective service is unreachable and the
+     * standard route is used instead; cleared by the next protective answer. Local lists stay active. */
+    static final class ProtectiveStatus {
+        private static volatile boolean reduced;
+        static boolean reduced(){return reduced;}
+        static void set(boolean value){reduced=value;}
+        private ProtectiveStatus(){}
+    }
+    static byte[] resolveProtective(byte[] q)throws IOException{
+        return resolveProtective(q,new Budget(12000),Net::exchangeDns);
+    }
+    /** Any valid protective answer (including a block or refusal) is final. Only a transport
+     * failure of the protective service falls back to the standard route, with the reduced
+     * state raised. Cancellation is never turned into a fallback. */
+    // 21f78 production protective route (H4: Cloudflare antimalware 12/12 in two campaigns).
+    // A single qualified service, retried once; DNS4EU and any other provider are never substituted.
+    private static final String PROTECTIVE_ROUTE="https://security.cloudflare-dns.com/dns-query";
+    static byte[] resolveProtective(byte[] q,Budget budget,DnsExchange exchange)throws IOException{
+        Dns.Question question=Dns.question(q);
+        if(question==null)throw new IOException("Requête DNS invalide");
+        for(int i=0;i<2;i++){
+            try{
+                budget.check();
+                byte[] r=exchange.exchange(PROTECTIVE_ROUTE,q,budget);
+                budget.check();
+                if(!Dns.validResponse(q,r,question))throw new IOException("Réponse DNS invalide");
+                ProtectiveStatus.set(false);
+                return r;
+            }catch(IOException unavailable){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                if(unavailable instanceof InterruptedIOException&&!(unavailable instanceof SocketTimeoutException))throw unavailable;
+            }
+        }
+        ProtectiveStatus.set(true);
+        // Same bounded budget: the whole query never exceeds the original 12 s envelope.
+        return resolveProfile(q,DnsProfile.STANDARD,budget,exchange);
+    }
+    /** Testable failover; no per-query parallel transmission, no plaintext fallback.
+     * A valid DNS refusal/negative from a protective provider may be a policy decision.
+     * Do not try another provider on any valid DNS response in that profile. */
+    static byte[] resolveProfile(byte[] q,DnsProfile profile,Budget budget,DnsExchange exchange)throws IOException{
+        Dns.Question question=Dns.question(q);
+        if(question==null)throw new IOException("Requête DNS invalide");
+        IOException last=null;byte[] dnsFailure=null;
+        for(int i=0;i<2;i++){
+            budget.check();
+            try{
+                byte[] r=exchange.exchange(i==0?profile.primary:profile.secondary,q,budget);
+                budget.check();
+                if(!Dns.validResponse(q,r,question))throw new IOException("Réponse DNS invalide");
+                if(profile==DnsProfile.STANDARD&&((r[3]&15)==2||(r[3]&15)==5)){dnsFailure=r;continue;}
+                return r;
+            }catch(IOException e){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                // SocketTimeoutException is a retryable transport failure, unlike cancellation.
+                if(e instanceof InterruptedIOException && !(e instanceof SocketTimeoutException))throw e;
+                last=e;
+            }
+        }
+        budget.check();
+        if(dnsFailure!=null)return dnsFailure;
+        throw last==null?new IOException("Résolveurs indisponibles"):last;
+    }
+    /** Host qualification only: test one fixed endpoint without masking it with failover.
+     * Not wired into Android and never accepts a caller-supplied URL. */
+    static byte[] probeEndpoint(byte[] q,DnsProfile profile,boolean secondary,Budget budget,DnsExchange exchange)throws IOException{
+        Dns.Question question=Dns.question(q);
+        if(question==null||profile==null)throw new IOException("Requête ou profil DNS invalide");
+        budget.check();
+        byte[] response=exchange.exchange(secondary?profile.secondary:profile.primary,q,budget);
+        budget.check();
+        if(!Dns.validResponse(q,response,question))throw new IOException("Réponse DNS invalide");
+        return response;
+    }
+    static byte[] probeEndpoint(byte[] q,DnsProfile profile,boolean secondary)throws IOException{
+        return probeEndpoint(q,profile,secondary,new Budget(12000),Net::exchangeDns);
+    }
+    private static byte[] exchangeDns(String url,byte[] q,Budget budget)throws IOException{
+        HttpsURLConnection c=null;
+        try{
+            budget.check();c=open(url);budget.configure(c,3000,4000);c.setUseCaches(false);
+            c.setRequestProperty("Cache-Control","no-cache, no-store");c.setRequestMethod("POST");c.setDoOutput(true);
+            c.setRequestProperty("Content-Type","application/dns-message");c.setRequestProperty("Accept","application/dns-message");c.setFixedLengthStreamingMode(q.length);
+            try(OutputStream o=c.getOutputStream()){o.write(q);}
+            budget.check();if(c.getResponseCode()!=200)throw new IOException("DNS HTTPS");budget.check();
+            String mime=c.getContentType();if(mime==null||!mime.split(";",2)[0].trim().equalsIgnoreCase("application/dns-message"))throw new IOException("Type DNS invalide");
+            byte[] r=read(body(c,budget,65535),65535);
+            if(!freshAge(c.getHeaderField("Age")))throw new IOException("Réponse HTTP vieillie non acceptée");
+            return r;
+        }finally{if(c!=null)c.disconnect();}
     }
     static final class HttpStatusException extends IOException {
         final int status;
