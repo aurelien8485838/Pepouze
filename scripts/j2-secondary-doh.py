@@ -18,17 +18,18 @@ def classify(raw,q):
     return {'rcode':flags&15,'answer_count':an,'authority_count':ns,'additional_count':ar,
             'transport':'response_received','classification':'not_assessed'}
 
-def request(name,qtype,endpoint=ENDPOINT):
+def request(name,qtype,endpoint=ENDPOINT,post=False):
     q=question(name,qtype)
     url=endpoint+'?dns='+base64.urlsafe_b64encode(q).rstrip(b'=').decode('ascii')
-    row={'name':name,'qtype':qtype,'endpoint':endpoint}
+    if post: url=endpoint
+    row={'name':name,'qtype':qtype,'endpoint':endpoint,'method':'POST' if post else 'GET'}
     started=time.monotonic()
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-        req=urllib.request.Request(url,headers={'Accept':'application/dns-message','User-Agent':'Pepouz-J2-probe/1.0'})
+        req=urllib.request.Request(url,data=q if post else None,headers={'Accept':'application/dns-message','Content-Type':'application/dns-message','User-Agent':'Pepouz-J2-probe/1.0'})
         if endpoint in ('https://protective.joindns4.eu/dns-query','https://unfiltered.joindns4.eu/dns-query'):
             # HTTP/2 negotiation; default certificate validation, no redirect, no proxy.
-            result=subprocess.run(['curl','-q','--http2','--proto','=https','--noproxy','*','--connect-timeout','4','--max-time','8','--max-filesize','65535','--fail','--silent','--show-error','--header','Accept: application/dns-message','--write-out','\n%{http_code} %{content_type} %{http_version}',url],capture_output=True,timeout=10)
+            result=subprocess.run(['curl','-q','--http2','--proto','=https','--noproxy','*','--connect-timeout','4','--max-time','8','--max-filesize','65535','--fail','--silent','--show-error','--header','Accept: application/dns-message','--write-out','\n%{http_code} %{content_type} %{http_version}',*(['--header','Content-Type: application/dns-message','--data-binary','@-'] if post else []),url],input=q if post else None,capture_output=True,timeout=10)
             if result.returncode:
                 raise ValueError('curl transport failure: '+result.stderr.decode('utf-8','replace')[:150])
             raw,sep,meta=result.stdout.rpartition(b'\n')
@@ -90,7 +91,8 @@ def main():
             'qualification':'manual_review_required'}
     except (OSError,ValueError) as exc:
         cert={'qualification':'not_demonstrated','error':str(exc)[:200]}
-    report={'cert_test':cert,'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'dns4eu_candidate':eu,'dns4eu_control':eu_control,'dns4eu_qualified':False,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
+    post_rows=[request(n,t,endpoint,post=True) for endpoint in ('https://security.cloudflare-dns.com/dns-query','https://protective.joindns4.eu/dns-query','https://unfiltered.joindns4.eu/dns-query') for n in ('example.com','www.iana.org') for t in (1,28)]
+    report={'post_transport':post_rows,'post_transport_pass':all(r['transport']=='response_received' and r['rcode']==0 and r['answer_count']>0 for r in post_rows),'cert_test':cert,'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'dns4eu_candidate':eu,'dns4eu_control':eu_control,'dns4eu_qualified':False,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
     with a.output.open('x') as out: json.dump(report,out,indent=2)
     print(json.dumps(report,ensure_ascii=True))
     return int(not ok)
