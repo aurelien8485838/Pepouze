@@ -7,10 +7,10 @@ class SigningPlanTest(unittest.TestCase):
     def setUp(self):
         self.db=sqlite3.connect(':memory:',isolation_level=None); self.addCleanup(self.db.close)
         self.make_bundle()
-    def make_bundle(self, **source_options):
+    def make_bundle(self, oldest=fixtures.NOW, **source_options):
         f=fixtures.ProductionTest(); f.setUp(); self.addCleanup(f.doCleanups); self.registry=f.f
         for n in (1,2): f.f.record(f.f.source(n,family='advertising',category='sdk',**source_options))
-        with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'family':'advertising','as_of':fixtures.NOW,'candidate':{'sha256':r.digest(b'bad.test\n')}}):
+        with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'validation_freshness':{'sdk':{'count':1,'stale':0,'unknown_interval':0,'review_hours':720,'oldest':oldest,'newest':fixtures.NOW}},'family':'advertising','as_of':fixtures.NOW,'candidate':{'sha256':r.digest(b'bad.test\n')}}):
             _,self.bundle=f.run_production()
     def reserve(self,**kwargs):
         args=dict(registry_db=self.registry.db,bundle=self.bundle,digest=r.digest(self.bundle),family='advertising',source='test-only',floor=10,now=fixtures.NOW,expires='2026-12-08T12:00:00Z'); args.update(kwargs)
@@ -49,3 +49,9 @@ class SigningPlanTest(unittest.TestCase):
     def test_source_age_before_category_expiry(self):
         self.make_bundle(max_age_hours=12)
         with self.assertRaisesRegex(ValueError,'current evidence'): self.reserve()
+
+    def test_validation_expiry_boundary(self):
+        self.make_bundle(oldest='2026-11-08T12:00:00Z')
+        with self.assertRaisesRegex(ValueError,'validation label expiry'): self.reserve()
+        self.assertIsNone(self.db.execute("SELECT 1 FROM sqlite_master WHERE name='rehearsal_sequences'").fetchone())
+        self.assertEqual(self.reserve(expires='2026-12-08T11:59:59Z')['sequence'],11)

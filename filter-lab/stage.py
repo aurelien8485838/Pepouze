@@ -25,17 +25,27 @@ def stage(metadata, candidate, psl, psl_hash):
         raise ValueError('invalid metadata value')
     if metadata['family'] not in ('advertising', 'security'):
         raise ValueError('invalid family')
-    if metadata['semantics'] != 'deny-suffix':
+    if metadata['semantics'] != 'deny-suffix' and not (metadata['semantics']=='deny-exact' and metadata['family']=='advertising'):
         raise ValueError('unqualified semantics; no implicit conversion')
     # Snapshot exact bytes once so the reviewed bytes match the declared digest.
     with Path(candidate).open('rb') as f:
         data = f.read(review.qualify.MAX_BYTES + 1)
     if len(data) > review.qualify.MAX_BYTES or hashlib.sha256(data).hexdigest() != metadata['sha256']:
         raise ValueError('candidate digest or size mismatch')
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / 'candidate'
-        path.write_bytes(data)
-        result = review.review(path, psl, psl_hash, family=metadata['family'])
+    if metadata['semantics']=='deny-exact':
+        result, typed = review.qualify.parse_feed(data, metadata['family'])
+        if any(scope!=b'e' for scope,_ in typed):
+            raise ValueError('exact-only candidate required')
+        rules=review.suffixes.load(psl,psl_hash)
+        overbroad=sum(review.suffixes.blocked(d.decode('ascii'),rules) for _,d in typed)
+        result.update(signing_size_gate=True,suffix_gate=overbroad==0,
+                      overbroad_domains=overbroad,suffix_reference_sha256=psl_hash,
+                      signing_domain_limit=review.qualify.limit_for_family(metadata['family']))
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'candidate'
+            path.write_bytes(data)
+            result = review.review(path, psl, psl_hash, family=metadata['family'])
     return {'schema': 'pepouz.filterlab.stage.v1', 'source_id': metadata['source_id'],
             'family': metadata['family'], 'metadata_sha256': hashlib.sha256(json.dumps(metadata, sort_keys=True, ensure_ascii=True, separators=(',', ':')).encode()).hexdigest(),
             'technical_gate': bool(result['signing_size_gate'] and result['suffix_gate']),

@@ -38,7 +38,7 @@ def produce(db, family, selection, validation, development, policy, psl, psl_has
     snapshot=sqlite3.connect(':memory:',isolation_level=None); snapshot.row_factory=sqlite3.Row
     try:
         db.backup(snapshot)
-        decisions=[c.assess(snapshot,name,family,cat,at) for name,cat in sorted(keys)]
+        decisions=[c.assess(snapshot,name,family,cat,at,scope='exact' if scoped else 'suffix') for name,cat in sorted(keys)]
     finally: snapshot.close()
     rejected=[{'domain':x['domain'],'category':x['category'],'level':x['level']} for x in decisions if x['level']!='C3']
     report=q.evaluate(family,body,validation,development,policy,psl,psl_hash,at,previous)

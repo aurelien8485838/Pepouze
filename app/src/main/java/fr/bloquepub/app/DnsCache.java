@@ -12,10 +12,14 @@ public final class DnsCache {
     private final LongSupplier clock;
     private int bytes;
     private final LinkedHashMap<Key,Entry> entries=new LinkedHashMap<>(16,.75f,true);
+    private final Key lookup=new Key(); // Monitor-confined; never inserted or retained between lookups.
     private static final class Key {
-        final byte[] data; final int hash;
+        private byte[] data; private int hash;
+        Key(){}
         // Borrow only for synchronous lookups; stored keys own their bytes.
-        Key(byte[] q,boolean store){data=store?q.clone():q;int h=31*31;for(int i=2;i<data.length;i++)h=31*h+data[i];hash=h;}
+        Key(byte[] q,boolean store){bind(store?q.clone():q);}
+        private void bind(byte[] q){data=q;int h=31*31;for(int i=2;i<q.length;i++)h=31*h+q[i];hash=h;}
+        private void release(){data=null;hash=0;}
         public int hashCode(){return hash;}
         public boolean equals(Object o){if(!(o instanceof Key))return false;byte[] other=((Key)o).data;if(data.length!=other.length)return false;for(int i=2;i<data.length;i++)if(data[i]!=other[i])return false;return true;}
     }
@@ -43,18 +47,26 @@ public final class DnsCache {
                 ||Dns.u16(q,6)!=0||Dns.u16(q,8)!=0||Dns.u16(q,10)!=0){
             record(diagnostics,NetworkDiagnostics.CacheResult.BYPASS);return null;
         }
-        Key k=new Key(q,false);Entry e=entries.get(k);
+        Entry e;
+        lookup.bind(q);
+        try{e=entries.get(lookup);}finally{lookup.release();}
         if(e==null){
             // Classification is only used by diagnostic counters. A miss never
             // returns data; admission still requires eligibleQuestion in put.
-            if(diagnostics!=null)record(diagnostics,eligibleQuestion(q)==null
+            if(diagnostics!=null)record(diagnostics,!eligibleMiss(q)
                 ?NetworkDiagnostics.CacheResult.BYPASS:NetworkDiagnostics.CacheResult.ABSENT);
             return null;
         }
         long elapsed=clock.getAsLong()-e.time;long age=elapsed/1000+(elapsed%1000==0?0:1);
-        if(elapsed<0||age>=e.ttl){remove(k);record(diagnostics,NetworkDiagnostics.CacheResult.EXPIRED);return null;}
+        if(elapsed<0||age>=e.ttl){remove(new Key(q,false));record(diagnostics,NetworkDiagnostics.CacheResult.EXPIRED);return null;}
         byte[] r=e.wire.clone();r[0]=q[0];r[1]=q[1];for(int p:e.offsets)put32(r,p,Math.max(0,u32(r,p)-age));
         record(diagnostics,NetworkDiagnostics.CacheResult.HIT);return r;
+    }
+    // Called only after get's standard-header and length checks. The absence
+    // of declared records makes exact question end equivalent to envelope validation.
+    private static boolean eligibleMiss(byte[] q){
+        int end=Dns.scanQuestion(q,null);
+        return end==q.length&&Dns.u16(q,end-2)==1;
     }
     private void record(NetworkDiagnostics d,NetworkDiagnostics.CacheResult r){if(d!=null)d.cacheLookup(r,entries.size(),bytes);}
     synchronized void reportOccupancy(NetworkDiagnostics d){if(d!=null)d.cacheOccupancy(entries.size(),bytes);}

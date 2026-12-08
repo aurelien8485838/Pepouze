@@ -47,6 +47,13 @@ public final class DnsPolicyTest {
             ok(stats.advertisingBlocked()==(i==0?4:0));
             ok(stats.blocked()==(codes[i]==3?4:0));
         }
+        // Case folding is identical for compressed and explicit owners and targets.
+        byte[] mixed=aliases(q,new String[][]{{"NEWS.Example","ADS.Example"},{"Ads.EXAMPLE","BAD.Example"}});
+        ok(Dns.validResponse(q,mixed));
+        ok(Dns.reachableAliases(mixed,Dns.question(q)).equals(List.of("ads.example","bad.example")));
+        ok(DnsPolicy.aliasDecision(Dns.reachableAliases(mixed,Dns.question(q)),view)==FilterIndex.Decision.SECURITY);
+        byte[] mixedCompressed=aliases(q,new String[][]{{"news.example","ADS.Example"}});
+        ok(Dns.reachableAliases(mixedCompressed,Dns.question(q)).equals(List.of("ads.example")));
         // A/AAAA/HTTPS/CNAME queries share the same reachable CNAME policy.
         for(int type:new int[]{28,65,5}){
             byte[] typed=query("news.example",type,43);byte[] raw=aliases(typed,cases[0]);

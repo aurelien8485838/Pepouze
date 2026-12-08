@@ -17,15 +17,26 @@ public final class Dns {
         // records and unannounced trailing bytes are never sent upstream.
         return q!=null&&validRecordEnvelope(b,q.end)?q:null;
     }
+    // Wire names accept printable ASCII only; fold during decoding, not in a second String.
+    private static char asciiLower(int c){return (char)(c>='A'&&c<='Z'?c+32:c);}
     private static Question parseName(byte[] b){
         if(b==null||b.length<17||u16(b,4)!=1)return null;
-        StringBuilder n=new StringBuilder(); int p=12;
+        StringBuilder n=new StringBuilder();
+        int end=scanQuestion(b,n);
+        return end<0?null:new Question(n.toString(),end);
+    }
+    // Shared wire validation; a cache miss needs only the end, not a decoded name.
+    static int scanQuestion(byte[] b,StringBuilder n){
+        if(b==null||b.length<17||u16(b,4)!=1)return -1;
+        int p=12, length=0;
         while(p<b.length){int len=b[p++]&255;
-            if(len==0){if(p+4>b.length)return null;return new Question(n.toString().toLowerCase(Locale.ROOT),p+4);}
-            if(len>63||p+len>b.length||n.length()+len+(n.length()>0?1:0)>253)return null;
-            if(n.length()>0)n.append('.');
-            for(int i=0;i<len;i++){int c=b[p++]&255;if(c<=32||c>=127||c=='.')return null;n.append((char)c);}
-        }return null;
+            if(len==0)return p+4<=b.length?p+4:-1;
+            int separator=length>0?1:0;
+            if(len>63||p+len>b.length||length+separator+len>253)return -1;
+            if(n!=null&&separator!=0)n.append('.');
+            for(int i=0;i<len;i++){int c=b[p++]&255;if(c<=32||c>=127||c=='.')return -1;if(n!=null)n.append(asciiLower(c));}
+            length+=separator+len;
+        }return -1;
     }
     public static byte[] error(byte[] b,Question q,int code){
         byte[] r=Arrays.copyOf(b,q.end);r[2]=(byte)(0x80|(b[2]&1));r[3]=(byte)(0x80|code);for(int i=6;i<12;i++)r[i]=0;return r;
@@ -89,10 +100,10 @@ public final class Dns {
     private static String aliasName(byte[] r,int start)throws java.io.IOException {
         if(skipWireName(r,start)<0)throw new java.io.IOException("Nom DNS invalide");
         StringBuilder out=new StringBuilder(); int p=start;
-        while(true){int n=r[p++]&255;if(n==0)return out.toString().toLowerCase(Locale.ROOT);
+        while(true){int n=r[p++]&255;if(n==0)return out.toString();
             if((n&192)==192){p=((n&63)<<8)|(r[p]&255);continue;}
             if(out.length()>0)out.append('.');
-            for(int i=0;i<n;i++){int c=r[p++]&255;if(c<=32||c>=127||c=='.')throw new java.io.IOException("Nom DNS invalide");out.append((char)c);}
+            for(int i=0;i<n;i++){int c=r[p++]&255;if(c<=32||c>=127||c=='.')throw new java.io.IOException("Nom DNS invalide");out.append(asciiLower(c));}
         }
     }
     /** Parse reachable IN CNAMEs from a Resolver-validated DNS response.

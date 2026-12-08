@@ -56,7 +56,7 @@ def valid_hash(value):
 
 
 def validate(config):
-    if not isinstance(config, dict) or set(config) != FIELDS:
+    if not isinstance(config, dict) or set(config) not in (FIELDS, FIELDS | {'source_format'}):
         raise ValueError('invalid source schema')
     for key in ('source_id', 'provider', 'origin', 'license', 'independence_group', 'attribution'):
         if not valid_text(config[key]):
@@ -66,8 +66,10 @@ def validate(config):
     url = urlsplit(config['origin'])
     if url.scheme != 'https' or not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment or any(c.isspace() for c in config['origin']) or '\\' in config['origin']:
         raise ValueError('origin must be HTTPS without credentials/query/fragment')
-    if config['semantics'] != 'deny-suffix':
-        raise ValueError('only explicitly declared deny-suffix candidates supported')
+    if config['semantics'] != 'deny-suffix' and not (config['semantics']=='deny-exact' and config['family']=='advertising'):
+        raise ValueError('unsupported declared source semantics')
+    if config.get('source_format', 'candidate') not in ('candidate', 'hosts') or (config.get('source_format') == 'hosts' and (config['family'], config['semantics']) != ('advertising', 'deny-exact')):
+        raise ValueError('unsupported source format')
     family = config['family']
     if not isinstance(family, str) or family not in FAMILIES:
         raise ValueError('invalid family')
@@ -169,7 +171,7 @@ def revise(db, config, evidence, expected_hash, reviewer, reference, at, reactiv
         if row is None or row['config_hash']!=expected_hash or digest(row['config'].encode())!=expected_hash:
             raise ValueError('stale or invalid source configuration')
         old=json.loads(row['config']); validate(old)
-        if any(config[k]!=old[k] for k in ('family','provider','origin','independence_group','semantics')):
+        if any(config[k]!=old[k] for k in ('family','provider','origin','independence_group','semantics')) or config.get('source_format','candidate') != old.get('source_format','candidate'):
             raise ValueError('source identity/provenance reassignment forbidden')
         if stamp(rights['reviewed_at'])<=stamp(old['rights']['reviewed_at']):
             raise ValueError('new rights review required')
@@ -278,7 +280,7 @@ def review_variation(db, source_id, observation, candidate, psl, psl_hash, revie
         db.rollback(); raise
 
 
-def observe(db, source_id, candidate, candidate_hash_expected, psl, psl_hash, collected_at, at, *, expected_config_hash=None):
+def observe(db, source_id, candidate, candidate_hash_expected, psl, psl_hash, collected_at, at, *, expected_config_hash=None, raw_source=None, raw_sha256=None):
     now, collected = stamp(at), stamp(collected_at)
     if not valid_hash(candidate_hash_expected):
         raise ValueError('expected candidate SHA-256 required')
@@ -306,7 +308,7 @@ def observe(db, source_id, candidate, candidate_hash_expected, psl, psl_hash, co
         revision = db.execute("SELECT MAX(at) FROM events WHERE source_id=? AND kind='revise'", (source_id,)).fetchone()[0]
         if revision is not None and collected < stamp(revision):
             reasons.append('collection_predates_revision')
-        candidate_hash, technical = '', None
+        candidate_hash, technical, conversion = '', None, None
         try:
             with Path(candidate).open('rb') as f:
                 data = f.read(stage.review.qualify.MAX_BYTES+1)
@@ -314,6 +316,14 @@ def observe(db, source_id, candidate, candidate_hash_expected, psl, psl_hash, co
                 reasons.append('candidate_too_large')
             else:
                 candidate_hash = digest(data)
+                if config.get('source_format') == 'hosts':
+                    if raw_source is None:
+                        raise ValueError('original Hosts source required')
+                    conversion, converted = stage.load('prepare-advertising-candidate').prepare_exact_hosts(raw_source, psl, psl_hash)
+                    if converted is None or converted != data or conversion['source_sha256'] != raw_sha256:
+                        raise ValueError('Hosts conversion mismatch')
+                elif raw_source is not None or raw_sha256 is not None:
+                    raise ValueError('unexpected raw source')
                 if candidate_hash != candidate_hash_expected:
                     reasons.append('candidate_digest_mismatch')
                 meta = {'source_id': source_id, 'family': config['family'], 'origin': config['origin'],
@@ -337,6 +347,8 @@ def observe(db, source_id, candidate, candidate_hash_expected, psl, psl_hash, co
                   'candidate_sha256_expected': candidate_hash_expected, 'collected_at_declared': collected_at, 'observed_at': at, 'state': 'quarantine' if reasons else 'prequalified',
                   'reasons': reasons, 'technical': technical, 'rights': 'operator_declaration_only',
                   'confidence': 'not_assessed', 'approval': 'not_granted', 'publication': 'forbidden'}
+        if config.get('source_format') == 'hosts':
+            report['conversion'] = conversion
         seq = event(db, source_id, 'observe', at, {'state': report['state'], 'candidate_sha256': report['candidate_sha256']})
         db.execute('INSERT INTO observations VALUES(?,?,?,?,?,?)', (seq, source_id, candidate_hash, row['config_hash'], report['state'], canonical(report)))
         db.commit()

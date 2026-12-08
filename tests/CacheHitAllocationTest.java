@@ -26,11 +26,31 @@ public final class CacheHitAllocationTest {
             if(hit!=null){if(hit[0]!=candidate[0]||hit[1]!=candidate[1]||hit[hit.length-1]!=4)throw new AssertionError("ownership");hit[hit.length-1]=0;}
             checks++;
         }
+        // Exercise the non-materializing miss validator against the full parser.
+        for(int i=0;i<20000;i++) {
+            byte[] candidate=Arrays.copyOf(original,i%4==0?random.nextInt(300):original.length);
+            if(candidate.length>13)candidate[13]='z'; // never the stored key
+            if(candidate.length>0&&i%3!=0)candidate[random.nextInt(candidate.length)]=(byte)random.nextInt(256);
+            if(candidate.length==original.length&&Arrays.equals(Arrays.copyOfRange(candidate,2,candidate.length),Arrays.copyOfRange(original,2,original.length)))continue;
+            NetworkDiagnostics d=new NetworkDiagnostics();
+            if(cache.get(candidate,d)!=null)throw new AssertionError("unexpected hit");
+            int reason=DnsCache.eligibleQuestion(candidate)==null?3:1;
+            if(d.snapshot().cacheReasons[reason]!=1)throw new AssertionError("miss validation parity "+i);
+            checks++;
+        }
         // Largest legal uncompressed name: 63+63+63+61 plus three dots.
         byte[] max=new byte[271];System.arraycopy(original,0,max,0,12);int p=12;
         for(int n:new int[]{63,63,63,61}){max[p++]=(byte)n;Arrays.fill(max,p,p+n,(byte)'a');p+=n;}
         max[p++]=0;Dns.put(max,p,1);Dns.put(max,p+2,1);
         cache.put(max,NetworkTest.answer(max,30));if(cache.get(max)==null)throw new AssertionError("max question");checks++;
+        // The reusable probe must not retain caller-owned wire bytes after any path.
+        try {
+            var f=DnsCache.class.getDeclaredField("lookup");f.setAccessible(true);
+            Object key=f.get(cache);var data=key.getClass().getDeclaredField("data");data.setAccessible(true);
+            cache.get(original);if(data.get(key)!=null)throw new AssertionError("retained hit query");
+            cache.get(CacheMixedTest.query(999));if(data.get(key)!=null)throw new AssertionError("retained miss query");
+            checks+=2;
+        }catch(ReflectiveOperationException e){throw new AssertionError(e);}
         clock.set(1);if(DnsCache.u32(cache.get(original),original.length+6)!=29)throw new AssertionError("TTL");checks++;
         clock.set(30000);if(cache.get(original)!=null)throw new AssertionError("expiry");checks++;
         System.out.println("Cache exact-hit differential: "+checks+" assertions OK");

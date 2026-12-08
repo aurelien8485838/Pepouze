@@ -71,6 +71,8 @@ def verify(document, signature, root_key, root_pin, checkpoint, family_keys, now
     revoked = p['revoked']
     if type(revoked) is not list or any(not hexhash(x) for x in revoked) or revoked != sorted(set(revoked)):
         raise ValueError('invalid revocation set')
+    if root_id in revoked:
+        raise ValueError('revoked root key; independent root replacement required')
     if type(p['families']) is not dict or set(p['families']) != FAMILIES or set(family_keys) != FAMILIES:
         raise ValueError('both family anchors required')
     identities = {root_id}

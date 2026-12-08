@@ -13,8 +13,10 @@ public final class ExactAdvertisingIndexTest {
         expect(both.withoutSecurity(),"other.ads.test",ok);expect(both.withoutAdvertising(),"child.ads.test",ok);
         expect(both.replaceAdvertising(new FilterIndex(Set.of(),Set.of())),"child.ads.test",ok);
         expect(both.replaceAdvertising(i),"child.ads.test",ad);
+        FilterIndex lengths=FilterIndex.withExactAdvertising(Set.of("a.test","longer.example.test"),Set.of(),Set.of("x.test","longest.example.test"));
+        expect(lengths,"a.test",ad);expect(lengths,"very.long.a.test",ad);expect(lengths,"longer.example.test",ad);expect(lengths,"x.test",ad);expect(lengths,"a.x.test",ok);expect(lengths,"test",ok);expect(lengths,"longest.example.test",ad);expect(lengths,"x.longest.example.test",ok);
         Random r=new Random(21512);for(int n=0;n<10000;n++){String q="n"+r.nextInt(100000)+".ads.test";expect(i,q,ok);}
         Thread.currentThread().interrupt();try{FilterIndex.withExactAdvertising(Set.of(),Set.of(),Set.of("ads.test"));throw new AssertionError("cancellation");}catch(java.io.InterruptedIOException expected){}finally{Thread.interrupted();}
-        System.out.println("Exact advertising: 10013 decisions and structural/cancellation checks passed");
+        System.out.println("Exact advertising: 10021 decisions and structural/cancellation checks passed");
     }
 }

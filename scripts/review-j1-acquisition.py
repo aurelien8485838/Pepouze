@@ -11,6 +11,7 @@ import datetime as dt
 
 LIMIT = 16 * 1024 * 1024
 EXPECTED = {
+    'cert-polska-conditions.html': 'https://cert.pl/en/warning-list/',
     'cert-polska-domains.txt': 'https://hole.cert.pl/domains/v2/domains.txt',
     'hagezi-light-adblock.txt': 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt',
     'hagezi-license.txt': 'https://raw.githubusercontent.com/hagezi/dns-blocklists/main/LICENSE',
@@ -23,6 +24,20 @@ EXPECTED = {
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
+
+
+def file_sha(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('duplicate JSON key')
+        result[key] = value
+    return result
 
 
 def load_archive(path):
@@ -39,12 +54,18 @@ def load_archive(path):
             if total > 64 * 1024 * 1024:
                 raise ValueError('archive limit')
             members[name] = i
-        rows = json.loads(z.read(members['acquisition.json']).decode('utf-8-sig'))
+        if 'acquisition.json' not in members:
+            raise ValueError('acquisition manifest missing')
+        rows = json.loads(z.read(members['acquisition.json']).decode('utf-8-sig'), object_pairs_hook=unique_object)
         if not isinstance(rows, list) or not rows or len(rows) > len(EXPECTED):
             raise ValueError('invalid acquisition manifest')
         verified = {}
         for row in rows:
+            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in ('name', 'url', 'status', 'utc', 'sha256')) or type(row.get('bytes')) is not int:
+                raise ValueError('invalid acquisition entry types')
             name = row['name']
+            if name not in members:
+                raise ValueError('acquisition member missing')
             if name in verified or name not in EXPECTED or row['url'] != EXPECTED[name] or row['status'] != 'candidate_only':
                 raise ValueError('invalid acquisition entry')
             stamp = dt.datetime.fromisoformat(row['utc'].replace('Z', '+00:00'))
@@ -78,7 +99,7 @@ def review_archives(paths):
                 (folder/name).write_bytes(raw)
             psl = folder/'public-suffix-list.dat'
             psl_sha = verified[psl.name][0]['sha256']
-            report = dict(archive=Path(path).name, archive_sha256=sha(Path(path).read_bytes()), acquisitions=[row for row, _ in verified.values()], technical={})
+            report = dict(archive=Path(path).name, archive_sha256=file_sha(path), acquisitions=[row for row, _ in verified.values()], technical={})
             for name, fmt in [('adaway-hosts.txt','hosts'), ('hagezi-light-adblock.txt','dns'), ('adguard-dns-adblock.txt','dns')]:
                 if name in verified:
                     try:

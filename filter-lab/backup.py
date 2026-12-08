@@ -95,3 +95,52 @@ def restore(target,family,archive,expected_digest,expected_sequence,trust_args):
     except BaseException:
         target.rollback(); raise
     return {'verification':verified,'archive_sha256':expected_digest,'publication':'forbidden','operational_approval':False}
+
+
+def inspect_store(path, expected_sequences, trust_args):
+    """Read-only offline rehearsal. Never repair, admit or return feed bytes.
+
+    Exact sequences and trust checkpoint must come from an independent record.
+    Read both families in one SQLite statement; verify each separately.
+    """
+    from pathlib import Path
+    import sqlite3
+    import subprocess
+    if set(expected_sequences) != set(recovery.FAMILIES):
+        raise ValueError('both independent sequences required')
+    for sequence in expected_sequences.values():
+        _sequence(sequence)
+    result = {'families': {}, 'publication': 'forbidden', 'operational_approval': False}
+    try:
+        uri = Path(path).resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+            # Never materialize oversized or non-BLOB retained content.
+            raw = db.execute('''
+                SELECT family, sequence,
+                    CASE WHEN typeof(manifest)='blob' AND length(manifest) BETWEEN 1 AND 2048 THEN manifest END,
+                    CASE WHEN typeof(body)='blob' AND length(body) BETWEEN 1 AND 4194304 THEN body END
+                FROM retained WHERE family IN ('security','advertising') LIMIT 3
+            ''').fetchall()
+            rows = {f: (s, m, b) for f, s, m, b in raw}
+            if len(raw) != len(rows):
+                raise sqlite3.DatabaseError('duplicate family')
+    except (sqlite3.Error, OSError):
+        result['store'] = 'unreadable'
+        result['families'] = {f: {'status': 'unavailable'} for f in recovery.FAMILIES}
+        return result
+    result['store'] = 'readable'
+    for family in recovery.FAMILIES:
+        row = rows.get(family)
+        status = {'status': 'unavailable'}
+        if row is not None:
+            try:
+                if type(row[0]) is not int or row[0] != expected_sequences[family] or row[1] is None or row[2] is None:
+                    raise ValueError('invalid retained metadata')
+                with closing(recovery.connect(':memory:')) as snapshot:
+                    snapshot.execute('INSERT INTO retained VALUES (?,?,?,?)', (family, *row))
+                    _check(snapshot, family, expected_sequences[family], trust_args)
+                status = {'status': 'verified', 'sequence': row[0]}
+            except (ValueError, sqlite3.Error, OSError, subprocess.SubprocessError):
+                pass
+        result['families'][family] = status
+    return result

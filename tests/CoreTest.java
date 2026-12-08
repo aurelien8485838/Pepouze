@@ -15,6 +15,9 @@ public class CoreTest {
  java.io.ByteArrayOutputStream wire=new java.io.ByteArrayOutputStream();wire.write(q,0,12);for(int len:new int[]{63,63,63,61}){wire.write(len);for(int j=0;j<len;j++)wire.write('a');}wire.write(0);wire.write(new byte[]{0,1,0,1});ok(Dns.question(wire.toByteArray()).name.length()==253);
  ip[6]=0;ok(Packet.parse(ip,ip.length)!=null);ok(Packet.parse(Arrays.copyOf(ip,ip.length+1),ip.length+1)==null);Dns.put(ip,20,0);ok(Packet.parse(ip,ip.length)==null);
  byte[] wrong= Dns.error(q,a,3);Dns.put(wrong,a.end-4,28);ok(!Dns.validResponse(q,wrong));
+ // Exhaustive wire-byte case folding, including rejection of non-ASCII and literal dot.
+ for(int c=0;c<256;c++){byte[] one=Arrays.copyOf(q,19);one[12]=1;one[13]=(byte)c;one[14]=0;Dns.put(one,15,1);Dns.put(one,17,1);Dns.Question parsed=Dns.question(one);boolean valid=c>32&&c<127&&c!=46;ok((parsed!=null)==valid);if(valid)ok(parsed.name.equals(String.valueOf((char)c).toLowerCase(Locale.ROOT)));}
+ byte[] mixed=q.clone();mixed[13]='A';mixed[15]='S';ok(Dns.question(mixed).name.equals(a.name));ok(Dns.validResponse(q,Dns.error(mixed,Dns.question(mixed),0)));
  Random rng=new Random(42);for(int i=0;i<100000;i++){byte[] fuzz=new byte[rng.nextInt(160)];rng.nextBytes(fuzz);Dns.question(fuzz);Packet.parse(fuzz,fuzz.length);}ok(true);
  System.out.println(checks+" assertions OK; 100000 entrées aléatoires sans exception");}
 }

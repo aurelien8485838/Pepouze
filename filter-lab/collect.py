@@ -111,13 +111,24 @@ def collect(db, source_id, destination, psl, psl_hash, *, authorized=False, down
     data = (download if downloader is None else downloader)(config['origin']); end = r.now_stamp()
     if r.stamp(end) < r.stamp(start):
         raise ValueError('clock rollback')
-    digest = r.digest(data)
+    if type(data) is not bytes or not 0 < len(data) <= MAX_BYTES:
+        raise ValueError('invalid downloaded body')
+    raw_digest = r.digest(data)
     # Unique directory, no overwrite of previous evidence. No untrusted path component.
     folder = Path(tempfile.mkdtemp(prefix='collection-', dir=destination))
     path = folder / 'candidate.txt'
+    raw_path = None
+    if config.get('source_format') == 'hosts':
+        raw_path = folder / 'source.hosts'
+        raw_path.write_bytes(data)
+        report, data = r.stage.load('prepare-advertising-candidate').prepare_exact_hosts(raw_path, psl, psl_hash)
+        (folder / 'conversion.json').write_text(r.canonical(report), encoding='utf-8')
+        if data is None or report['source_sha256'] != raw_digest:
+            raise ValueError('Hosts conversion refused')
     path.write_bytes(data)
-    result = r.observe(db, source_id, path, digest, psl, psl_hash, start, end, expected_config_hash=row['config_hash'])
-    return {'observation':result,'candidate':str(path),'sha256':digest,'bytes':len(data),'publication':'forbidden'}
+    digest = r.digest(data)
+    result = r.observe(db, source_id, path, digest, psl, psl_hash, start, end, expected_config_hash=row['config_hash'], raw_source=raw_path, raw_sha256=raw_digest if raw_path else None)
+    return {'observation':result,'candidate':str(path),'sha256':digest,'bytes':len(data),'raw_sha256':raw_digest,'raw_source':str(raw_path) if raw_path else None,'publication':'forbidden'}
 
 
 def main():

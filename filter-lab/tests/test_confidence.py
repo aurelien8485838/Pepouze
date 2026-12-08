@@ -18,11 +18,11 @@ class ConfidenceTest(unittest.TestCase):
         self.psl=self.root/'psl.zip'
         with zipfile.ZipFile(self.psl,'w') as z: z.writestr('test',b'\x00test\n\x00co.test\n\x01host.test\n\x01*.shared.test\n')
         self.ph=r.digest(self.psl.read_bytes())
-    def source(self,n,*,family='security',category='phishing',body=None,group=None,provider=None,host=None,lineage=None,reviewed=True,proof_text=None,at=NOW,col=COL,max_age_hours=720,rights_expiry='2027-02-01T00:00:00Z'):
+    def source(self,n,*,family='security',category='phishing',body=None,group=None,provider=None,host=None,lineage=None,reviewed=True,proof_text=None,at=NOW,col=COL,max_age_hours=720,rights_expiry='2027-02-01T00:00:00Z',semantics='deny-suffix'):
         rights=self.root/f'rights{n}'; rights.write_text(f'Synthetic rights {n}')
         body=body or f'bad.test\nextra{n}.test\n'.encode()
         candidate=self.root/f'candidate{n}'; candidate.write_bytes(body)
-        cfg=dict(source_id=f's{n}',family=family,provider=provider or f'provider {n}',origin=f'https://{host or f"source{n}.invalid"}/list',license='synthetic',categories=[category],independence_group=group or f'g{n}',attribution='fixture',max_age_hours=max_age_hours,semantics='deny-suffix',rights=dict(status='declared_compatible',modification=True,redistribution=True,evidence_ref='fixture',evidence_sha256=r.digest(rights.read_bytes()),reviewed_at='2026-12-01T00:00:00Z',expires_at=rights_expiry))
+        cfg=dict(source_id=f's{n}',family=family,provider=provider or f'provider {n}',origin=f'https://{host or f"source{n}.invalid"}/list',license='synthetic',categories=[category],independence_group=group or f'g{n}',attribution='fixture',max_age_hours=max_age_hours,semantics=semantics,rights=dict(status='declared_compatible',modification=True,redistribution=True,evidence_ref='fixture',evidence_sha256=r.digest(rights.read_bytes()),reviewed_at='2026-12-01T00:00:00Z',expires_at=rights_expiry))
         r.register(self.db,cfg,rights,at)
         obs=r.observe(self.db,cfg['source_id'],candidate,r.digest(body),self.psl,self.ph,col,at)
         self.assertEqual(obs['state'],'prequalified',str(obs)); seq=self.db.execute('SELECT MAX(seq) FROM observations').fetchone()[0]
@@ -41,6 +41,24 @@ class ConfidenceTest(unittest.TestCase):
     def test_levels(self):
         self.assertEqual(self.assess()['level'],'C0'); self.record(self.source(1,reviewed=False)); self.assertEqual(self.assess()['level'],'C1')
         self.record(self.source(2)); self.assertEqual(self.assess()['level'],'C2'); self.record(self.source(3)); self.assertEqual(self.assess()['level'],'C3'); self.contradiction(); self.assertEqual(self.assess()['level'],'R')
+    def test_exact_evidence_never_widens_to_suffix(self):
+        for n in (1,2):
+            body=f'pepouz:ads:scope:v1\ne:bad.test\ne:extra{n}.test\n'.encode()
+            self.record(self.source(n,family='advertising',category='sdk',body=body,semantics='deny-exact'))
+        self.assertEqual(self.assess(family='advertising',category='sdk')['level'],'C0')
+        exact=c.assess(self.db,'bad.test','advertising','sdk',NOW,scope='exact')
+        self.assertEqual(exact['level'],'C3')
+        self.assertEqual(exact['scope'],'exact')
+        self.assertTrue(all(x['source_semantics']=='deny-exact' for x in exact['evidence']))
+        self.assertEqual(c.assess(self.db,'child.bad.test','advertising','sdk',NOW,scope='exact')['level'],'C0')
+        with self.assertRaises(ValueError): c.assess(self.db,'bad.test','security','phishing',NOW,scope='exact')
+
+    def test_exact_and_suffix_evidence_can_only_support_exact_together(self):
+        self.record(self.source(1,family='advertising',category='sdk',body=b'pepouz:ads:scope:v1\ne:bad.test\ne:extra1.test\n',semantics='deny-exact'))
+        self.record(self.source(2,family='advertising',category='sdk'))
+        self.assertEqual(self.assess(family='advertising',category='sdk')['level'],'C2')
+        self.assertEqual(c.assess(self.db,'bad.test','advertising','sdk',NOW,scope='exact')['level'],'C3')
+
     def test_exact_membership_atomic(self):
         src=self.source(1)
         with self.assertRaises(ValueError): self.record(src,['bad.test','child.bad.test'])

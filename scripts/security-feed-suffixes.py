@@ -30,7 +30,7 @@ def text_rules(raw):
         raise ValueError('incomplete suffix reference')
 
 
-def load(path, reviewed_sha256):
+def load(path, reviewed_sha256, *, conservative=True):
     if not isinstance(reviewed_sha256, str) or not re.fullmatch(r'[0-9a-f]{64}', reviewed_sha256):
         raise ValueError('invalid reviewed suffix digest')
     with Path(path).open('rb') as f:
@@ -70,8 +70,29 @@ def load(path, reviewed_sha256):
         raise ValueError('invalid suffix reference') from e
     if sections != {0, 1} or not exact or not wild:
         raise ValueError('incomplete suffix reference')
+    rules = exact, wild, exceptions
+    return conservative_rules(rules) if conservative else rules
+
+
+def conservative_rules(rules):
+    exact, wild, exceptions = rules
     ancestors = {".".join(rule.split(".")[i:]) for rule in exact | wild for i in range(1, len(rule.split(".")))}
     return exact | ancestors | wild, wild, exceptions
+
+
+def registrable(domain, rules):
+    """PSL registrable domain, without the separate protected-root policy."""
+    exact, wild, exceptions = rules
+    parts = domain.split(".")
+    length = 1  # prevailing default rule *
+    for i in range(len(parts)):
+        suffix = ".".join(parts[i:])
+        if suffix in exceptions:
+            length = len(parts) - i - 1
+            break
+        if suffix in exact or (i+1 < len(parts) and ".".join(parts[i+1:]) in wild):
+            length = max(length, len(parts)-i)
+    return None if len(parts) <= length else ".".join(parts[-(length+1):])
 
 
 def blocked(domain, rules):

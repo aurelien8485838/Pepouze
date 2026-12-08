@@ -45,6 +45,22 @@ def inspect(bundle, digest, family, now, expires):
     if quality.get('family')!=family or quality.get('as_of')!=m['as_of'] or quality.get('candidate',{}).get('sha256')!=m['body_sha256']: raise ValueError('quality binding')
     qualified = r.stamp(m['as_of'])
     if qualified>at: raise ValueError('future qualification')
+    # Historical statistical success is not current qualification.
+    freshness=quality.get('validation_freshness')
+    if not isinstance(freshness,dict) or not freshness: raise ValueError('missing validation freshness')
+    positive=False
+    for category, summary in freshness.items():
+        if category=='legitimate': continue
+        c.category_check(family,category)
+        hours=c.HOURS.get(category)
+        if (hours is None or summary['review_hours']!=hours or summary['stale']!=0 or
+            summary['unknown_interval']!=0 or type(summary['count']) is not int or summary['count']<=0):
+            raise ValueError('invalid validation freshness')
+        oldest,newest=r.stamp(summary['oldest']),r.stamp(summary['newest'])
+        if not oldest<=newest<=qualified or end>=oldest+timedelta(hours=hours):
+            raise ValueError('validation label expiry')
+        positive=True
+    if not positive: raise ValueError('missing positive validation freshness')
     body=files['candidate.txt']
     for field,name in [('body_sha256','candidate.txt'),('evidence_sha256','evidence.json'),('quality_sha256','quality.json')]:
         if m[field]!=r.digest(files[name]): raise ValueError('member digest')
@@ -57,13 +73,14 @@ def inspect(bundle, digest, family, now, expires):
     if body != canonical: raise ValueError('noncanonical body')
     covered=set()
     for e in evidence:
-        if e['family']!=family or e['as_of']!=m['as_of'] or e['level']!='C3' or e['contradictions'] or e['admissible'] is not False: raise ValueError('invalid candidate evidence')
+        if e.get('scope')!=('exact' if scoped else 'suffix') or e['family']!=family or e['as_of']!=m['as_of'] or e['level']!='C3' or e['contradictions'] or e['admissible'] is not False: raise ValueError('invalid candidate evidence')
         pair=e['independent_pair_candidate']; hours=e['category_review_hours']
         if hours!=c.HOURS.get(e['category']) or not isinstance(pair,list) or len(pair)!=2 or len(set(pair))!=2 or type(hours)!=int or hours<=0: raise ValueError('missing pair')
         selected=[x for x in e['evidence'] if x['id'] in pair]
         if len(selected)!=2: raise ValueError('missing evidence')
         for x in selected:
-            if not all(x[k] is True for k in ('valid_source','category_fresh','review_attested')): raise ValueError('invalid evidence')
+            if (x.get('source_semantics') not in (('deny-exact','deny-suffix') if scoped else ('deny-suffix',)) or
+                not all(x[k] is True for k in ('valid_source','category_fresh','review_attested'))): raise ValueError('invalid evidence')
             collected=r.stamp(x['collected_at'])
             if collected>qualified or end>collected+timedelta(hours=hours): raise ValueError('category expiry')
         covered.add(e['domain'].encode('ascii'))
@@ -90,7 +107,7 @@ def recheck(registry_db, bundle, family, now, expires):
             ids = old['independent_pair_candidate']
             original = [x for x in old['evidence'] if x['id'] in ids]
             for at in (now, expires):
-                current = c.assess(snapshot, key[0], family, key[1], at)
+                current = c.assess(snapshot, key[0], family, key[1], at,scope='exact' if scoped else 'suffix')
                 if current['level'] != 'C3' or current['independent_pair_candidate'] != ids:
                     raise ValueError('current evidence no longer qualifies')
                 selected = [x for x in current['evidence'] if x['id'] in ids]

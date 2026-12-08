@@ -1,3 +1,55 @@
+**21f156 — J2 : contrôle APK borné avant décompression, 31 contrôles CI et 9 supply-chain réussis ; recette réelle encore ouverte. Voir AUDIT-21F156.md.**
+
+**21f155 — J2 : APK de recette conditionné à RustSec, licences et contrôles Maven ; régression reproduite, 28 contrôles CI et 9 supply-chain réussis. CI candidate et APK réel non exécutés. Voir AUDIT-21F155.md.**
+
+**21f154 — J2 : correction du filtre de branche du job android-build (recette auparavant exclue). Régression reproduite, 27 contrôles CI et 9 supply-chain réussis ; CI distante candidate et APK réel non exécutés. Voir AUDIT-21F154.md.**
+
+**21f153 — J2 : parcours Windows corrigé (opt-in expérimental, Debug seul, refus des variables de signature officielle, contrôles APK). 26 contrôles CI statiques et 9 supply-chain réussis ; Windows natif et APK réel non exécutés. Voir AUDIT-21F153.md.**
+
+**21f152 — J2 : quatre suites raccordées à la CI de recette, 24 contrôles CI réussis ; distant 446d920c / CI75 confirmés ; qualification opérationnelle et CI candidate ouvertes. Voir AUDIT-21F152.md.**
+
+**21f151 — J2 : protocole de corpus proposé, distinction effectifs bruts/indépendants ; Filter Lab 326/326, quality 33/33 ; aucun corpus indépendant constitué. Voir AUDIT-21F151.md.**
+
+**21f150 — J2 : dimensionnement statistique exact et déficits optimistes des corpus ; 326 tests Filter Lab réussis. Corpus indépendants réels et droits restent à qualifier. Voir AUDIT-21F150.md.**
+
+**21f149 — J2 : présélection documentaire de cinq sources complémentaires ; droits actuels et indépendance à établir, aucune admission. Voir AUDIT-21F149.md.**
+
+**21f148 — J2 : revue documentaire AdAway/CERT Polska ; attribution à compléter, écart cadence et redirection CERT à résoudre, aucune admission. Voir AUDIT-21F148.md.**
+
+**21f147 — J2 : lecteur indépendant de cohérence des preuves hôte, 11 tests réussis, archive réelle 21f146 vérifiée (30 journaux). Qualification opérationnelle et CI candidate ouvertes. Voir AUDIT-21F147.md.**
+
+**21f146 — J2 : campagne hôte consolidée 30/30, 323 tests Filter Lab, suite JVM et expérimentale complètes code 0 ; validateur et journaux identifiés. Distant 446d920c, CI75 success revérifiés ; arbre exact reconstruit. Qualification opérationnelle encore ouverte. Voir AUDIT-21F146.md et J2-RECETTE-21F146.md.**
+
+**21f145 — J2 : lecteur des preuves d’acquisition durci, 16 tests ciblés réussis. Droits, provenance indépendante et fraîcheur non qualifiés. Voir AUDIT-21F145.md.**
+
+**21f144 — J2 : suite JVM intégrale code 0, comparateur checksum reproductible et quatre tests ciblés réussis, trois répétitions à agrégats identiques. Code Android inchangé ; gains physiques non démontrés. Voir AUDIT-21F144.md.**
+
+**21f143 — J2 : checksum UDP/TCP candidat, benchmark synthétique contrasté ; 120430 assertions robustesse réseau réussies, suite JVM interrompue par limite de durée, quatre contrôles Python réussis. Voir AUDIT-21F143.md ; qualification Android requise.**
+
+**21f142 — J2 : clé de recherche cache DNS réutilisée sans rétention ; allocations synthétiques 54 → 33,6 octets/op (-37,8 %), compromis de latence jusqu’à +7,2 % en médiane avec quatre travailleurs et compteurs. Suite JVM complète code 0 et quatre contrôles Python réussis. Qualification Android comparative requise ; voir AUDIT-21F142.md.**
+
+**21f141 — J2 : inspection hors ligne du stockage signé, lecture seule et séquences exactes indépendantes ; 323 tests Filter Lab, quatre contrôles Python réussis. Voir AUDIT-21F141.md.**
+
+**21f140 — J2 : fermeture SQLite vérifiée, refus de racine révoquée en laboratoire et continuité Ads pendant rotation Security ; 316 tests Filter Lab sans ResourceWarning observé, quatre contrôles Python réussis. Voir AUDIT-21F140.md.**
+
+**21f139 — J2 : point d’entrée ordonnanceur hors ligne, créneaux courants indépendants, reprise explicite après interruption ; 10 nouveaux tests, 315 Filter Lab, quatre contrôles Python réussis. Exploitation réelle ouverte. Voir AUDIT-21F139.md.**
+
+**21f138 — J2 : surveillance locale des cycles Ads/Security en lecture seule, 10 nouveaux tests, 305 tests Filter Lab et quatre contrôles Python réussis ; ordonnanceur et qualification réelle restent ouverts. Voir AUDIT-21F138.md.**
+
+**21f137 — J2 : qualification statistique H5 hors APK (masque préspécifié, bornes 95 %, aucune admission), 6 tests ciblés, 114 + 40024 assertions Java, 295 tests Filter Lab et 4 contrôles Python réussis ; corpus indépendant et APK réel restent ouverts. Voir AUDIT-21F137.md.**
+
+**21f136 — J2 : contrôle PT_LOAD renforcé (puissance de deux, congruence réelle, tailles, lignes tronquées), 23 tests CI et 9 supply-chain réussis ; distant et APK réel non vérifiés. Voir AUDIT-21F136.md.**
+
+**21f135 — J2 : validation structurelle APK durcie (manifeste/DEX non vides, en-tête ELF64 complet), 18 tests CI et 9 supply-chain réussis ; APK réel et distant non vérifiés. Voir AUDIT-21F135.md.**
+
+**21f132 — J2 : portée exacte Ads intégrée à la préqualification, au registre, à la confiance et à la préparation de signature ; 290 tests Filter Lab, quatre contrôles Python réussis ; 6540 règles réelles AdAway préqualifiées techniquement, aucune admission. Voir AUDIT-21F132.md.**
+
+**21f130 — J2 : probe CleanBrowsing Security uniquement hôte, 67 + 89 assertions ciblées réussies ; 30 échecs DNS locaux, qualification opérateur nécessaire. Profils actifs inchangés. Voir AUDIT-21F130.md.**
+
+**21f128 - J2 : comparaison cache DNS reproductible, batterie JVM historique et quatre controles Python code 0. Moteur inchange. Mesures et reserves : AUDIT-21F128.md. Qualification reelle et APK restent ouverts.**
+
+**21f120 — J2 engagé depuis CI75 verte (446d920c) : préservation Git des octets signés sous autocrlf=true ; 15 contrôles CI, suite expérimentale et contrôles branding/supply-chain réussis. Voir AUDIT-21F120.md. Qualification réelle et APK indépendant restent ouverts.**
+
 **21f119-CI74 : correctif de compilation des tests host autonomes (ScopedAdvertisingFeed) ; CI distante du commit 6bb4f352 en échec avant Gradle. Deux scripts corrigés, suite expérimentale et capacité signée synthétique réussies localement ; voir AUDIT-21F119-CI74.md. J2 suspendu jusqu’à validation CI.**
 
 **21f114 — conversion exacte Hosts candidate, 13 tests convertisseur, 13080 décisions dérivées de la liste réelle, quatre contrôles Python réussis. Format signé actif inchangé. J1 ouvert. Voir AUDIT-21F114.md.**
@@ -680,3 +732,25 @@ Voir AUDIT-21F116.md : stockage, renouvellement et publication scoped testés su
 
 ## 21f119 — décision J1 V1.1 / ouverture J2
 Avenant de réorganisation expressément approuvé par le PO. Référentiel actif : `REFERENTIEL-V1.1/LIRE-MOI-V1.1.md`. **J1 clôturé sur la porte laboratoire V1.1** (preuves 21f118 conservées sur entrées identiques, 279 tests FL réexécutés, nouveau validateur 6/6, revue d'acquisition 10/10). Ancienne porte V1.0 non satisfaite, qualification réelle et exploitation restent obligatoires. J2 engagé par la revue réelle des archives historiques et la qualification documentaire initiale ; voir `J2-QUALIFICATION-21F119.md` et `AUDIT-21F119.md`. Aucun APK ni nouvelle CI, rerun JVM incomplet. Réserve historique 21f110 conservée. Distant vérifié en lecture seule : 9e0ab33e49e714443559ada06283daa04d117543. Aucun push, déploiement, publication, dépense ou signature officielle.
+
+21f121 — J2 : refus des suffixes publics dans les corpus statistiques, développement et validation ; 25 tests quality, 280 Filter Lab, quatre contrôles Python réussis. Base 21f120 vérifiée, distant non revérifié ; aucune qualification réelle nouvelle, aucun changement Android, J2 ouvert. Voir AUDIT-21F121.md.
+
+21f122 — J2 : séparation PSL brute / refus conservateur du signataire ; domaines protégés admis comme observations négatives, conflits de blocage inchangés ; groupes enregistrables, 282 tests FL, 4 contrôles obligatoires OK. Aucune qualification réelle ni compilation nouvelle. Voir AUDIT-21F122.md.
+
+21f123 — J2 : contrôle conservateur de fraîcheur des étiquettes positives de validation, statistiques historiques conservées ; 30 tests quality, 285 Filter Lab, quatre contrôles obligatoires réussis. Distant 446d920c16ceae4096880e4f516350065fdab3fe vérifié en lecture seule ; aucune qualification réelle ou compilation nouvelle. Voir AUDIT-21F123.md.
+
+21f124 — J2 : contrôle conservateur de fraîcheur du corpus jusqu’à expiration de la liste lors de la préparation et répétition de signature d’essai ; voir AUDIT-21F124.md.
+
+21f125 — J2 : index compact, élimination des recherches de longueur impossible ; 10 021 décisions exactes, 20 055 assertions parseur, 110 023 assertions compact, quatre contrôles Python réussis. Microbenchmark JVM synthétique médiane 897,705 → 344,05 ns/recherche ; tableaux inchangés, deux int par index compact. Suite globale interrompue ; APK, réseau, corpus et distant non revérifiés. Voir AUDIT-21F125.md. Pas de publication ni push. J2 ouvert.
+
+21f126 — J2 : normalisation ASCII au décodage DNS et CNAME, sans chaîne originale supplémentaire pour les majuscules. 396 Core, 1432 policy, 44 network, 20003 cache, 60016 deep security assertions ; quatre contrôles Python obligatoires réussis. Base 21f125 vérifiée ; distant non revérifié. Pas de gain physique quantifié, ni JVM intégrale/APK. Voir AUDIT-21F126.md.
+
+21f127 — J2 : validation partagée du nom DNS sans matérialisation pour les absences du cache et leurs compteurs locaux. 40003 contrôles différentiels, 120000 recherches concurrentes, suites DNS et quatre commandes Python obligatoires réussies. Microbenchmark JVM compteurs actifs 86 → 54 octets/op, 79,01 → 67,48 ns/op ; inactifs 54 → 54 octets/op, 57,60 → 62,65 ns/op. Limites et protocole : AUDIT-21F127.md. Distant 446d920c revérifié ; aucune nouvelle CI, JVM intégrale, APK ou preuve physique. J2 ouvert.
+
+21f129 — J2 : mode réseau ciblé du validateur existant, manifeste acquisition.json compatible avec la revue hors ligne, consentement explicite et échecs conservés. 8/8 tests validateur, 10/10 revue, 286/286 Filter Lab, quatre contrôles Python obligatoires réussis. Essai réel local : 4 téléchargements DNS code 6 ; probe compilé, 24/24 requêtes UnknownHostException. Aucun nouvel APK, corpus ni qualification réelle. Distant 446d920c / CI75 success revérifié. Voir AUDIT-21F129.md.
+
+21f131 — J2 : analyse H4 hors ligne stricte, 7 tests ciblés réussis, rapport réel 24/30 réponses, aucune admission ; quatre contrôles Python obligatoires réussis. Voir AUDIT-21F131.md. Aucun changement APK, JVM intégrale et distant non revérifiés.
+
+21f133 — J2 : collecte Hosts explicite Ads/deny-exact, conservation de l'original et rapport SHA-256, double vérification de conversion par le registre ; refus ou quarantaine si incohérence. 295/295 Filter Lab, 24/24 collect dont cinq nouvelles régressions, quatre contrôles Python obligatoires réussis. Rejeu hors ligne des octets AdAway utilisateur et PSL sous registre/horloge de test : 6540 règles exactes, aucune admission ni preuve de droits. Distant, JVM intégrale, APK et réseau non réexécutés. Voir AUDIT-21F133.md. J2 ouvert.
+
+21f134 — J2 : intégration des trois suites de qualification à la CI, suppression du doublon expérimental, export des preuves APK liées au SHA exact. Voir AUDIT-21F134.md. Contrôles locaux réussis ; compilation distante et qualifications opérationnelles encore ouvertes.

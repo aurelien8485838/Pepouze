@@ -67,6 +67,14 @@ public final class PacketRobustnessTest {
                 bad=SelfTest.packet(family,new byte[max+1]);ok(!accepted(bad,bad.length,family,protocol));
             }
         }
+        // Arbitrary slices, odd tails, and pseudo-header seeds independent of packet construction.
+        Random slices=new Random(143);
+        byte[] backing=new byte[1536];
+        for(int i=0;i<20000;i++){
+            slices.nextBytes(backing);
+            int off=slices.nextInt(36),len=slices.nextInt(1501),seed=slices.nextInt(17*65536);
+            ok(Packet.checksum(backing,off,len,seed)==referenceChecksum(backing,off,len,seed));
+        }
         Random r=new Random(162);
         for(int i=0;i<20000;i++){
             int family=r.nextBoolean()?4:6,h=family==4?20:40;

@@ -24,6 +24,59 @@ class QualityTest(unittest.TestCase):
         self.policy=dict(protected=[],shared=[],exceptions={'advertising':[],'security':[]},independence_attested=True,representativeness_attested=True,initial_candidate=True,review_reference='synthetic only')
         self.dev=corpus([('dev.test','negative')]); self.val=corpus([('a.test','positive'),('b.test','negative')]); self.candidate=b'a.test\n'
     def evaluate(self,previous=None): return q.evaluate('advertising',self.candidate,self.val,self.dev,self.policy,self.psl,self.sha,AT,previous)
+    def test_stale_positive_labels_prevent_current_qualification(self):
+        names=[(f'a{i}.test','positive') for i in range(300)]
+        negatives=[(f'b{i}.test','negative') for i in range(3000)]
+        self.val=corpus(names+negatives).replace(AT.encode(),b'2026-11-07T12:00:00Z')
+        self.candidate=''.join(n+'\n' for n,_ in names).encode()
+        report=self.evaluate()
+        self.assertTrue(report['gates']['statistical_bounds'])
+        self.assertFalse(report['quality_candidate'])
+        self.assertEqual(report['validation_freshness']['ad-network']['stale'],300)
+        self.assertIsNone(report['validation_freshness']['legitimate']['review_hours'])
+
+    def test_freshness_category_boundaries(self):
+        from datetime import timedelta
+        for category,hours in q.c.HOURS.items():
+            now=q.r.stamp(AT)
+            for seconds,stale in ((hours*3600-1,0),(hours*3600,1)):
+                observed=(now-timedelta(seconds=seconds)).strftime('%Y-%m-%dT%H:%M:%SZ')
+                report=q.freshness([dict(category=category,label='positive',observed_at=observed)],AT)
+                self.assertEqual(report[category]['stale'],stale)
+
+    def test_unknown_positive_interval_fails_gate(self):
+        self.val=self.val.replace(b'ad-network',b'ad-serving')
+        report=self.evaluate()
+        self.assertEqual(report['validation_freshness']['ad-serving']['unknown_interval'],1)
+        self.assertFalse(report['gates']['current_positive_labels'])
+
+    def test_sample_plan_exact_minima(self):
+        for family, expected in [('advertising',(299,2995,29)),('security',(2995,29956,59))]:
+            plan=q.sample_plan(family,dict(tp=0,fp=0,tn=0,fn=0))
+            self.assertEqual(tuple(plan['zero_error_minimum'].values()),expected)
+            self.assertIsNone(plan['observed_positive_fraction'])
+            for i,(name, threshold) in enumerate(zip(('precision','fpr','recall'),q.LIMITS[family])):
+                n=expected[i]; upper=name=='fpr'
+                self.assertTrue(q.metric(0 if upper else n,n,threshold,upper)['passed'])
+                self.assertFalse(q.metric(0 if upper else n-1,n-1,threshold,upper)['passed'])
+
+    def test_sample_plan_report_and_shortfall(self):
+        plan=self.evaluate()['sample_plan']
+        self.assertEqual(plan['observed_denominators'],dict(precision=1,fpr=1,recall=1))
+        self.assertEqual(plan['minimum_shortfall'],dict(precision=298,fpr=2994,recall=28))
+        self.assertEqual(plan['observed_positive_fraction'],.5)
+        self.assertTrue(plan['independence_candidate'])
+        self.assertEqual(plan['independent_minimum_shortfall'],plan['minimum_shortfall'])
+
+    def test_sample_plan_does_not_override_independence(self):
+        self.dev=corpus([('sub.a.test','negative')])
+        result=self.evaluate()
+        self.assertFalse(result['quality_candidate'])
+        self.assertIsNone(result['metrics']['precision']['bound95'])
+        self.assertFalse(result['sample_plan']['independence_candidate'])
+        self.assertIsNone(result['sample_plan']['independent_minimum_shortfall'])
+        self.assertFalse(result['admissible'])
+
     def test_exact_zero(self):
         self.assertAlmostEqual(q.metric(0,30000,.0001,True)['bound95'],1-.05**(1/30000),places=10)
         self.assertTrue(q.metric(0,30000,.0001,True)['passed'])
@@ -86,3 +139,28 @@ class QualityTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertRaises(ValueError,q.parse_candidate,'advertising',q.SCOPED_HEADER+body)
         self.assertRaises(ValueError,q.parse_candidate,'security',q.SCOPED_HEADER+b'e:a.test\n')
+
+    def test_public_suffix_corpus_rejected(self):
+        for name in ('co.test','host.test','tenant.shared.test'):
+            with self.subTest(name=name):
+                self.val=corpus([(name,'negative')]); self.dev=corpus([('dev.test','negative')])
+                with self.assertRaisesRegex(ValueError,'public suffix in corpus'): self.evaluate()
+                self.val=corpus([('b.test','negative')]); self.dev=corpus([(name,'negative')])
+                with self.assertRaisesRegex(ValueError,'public suffix in corpus'): self.evaluate()
+        self.dev=corpus([('dev.test','negative')]); self.val=corpus([('safe.shared.test','negative')]); self.evaluate()
+
+    def test_protected_legitimate_sites_remain_in_corpus(self):
+        self.val=corpus([('google.com','negative'),('service-public.fr','negative')])
+        result=self.evaluate()
+        self.assertEqual(result['confusion']['tn'],2)
+        self.candidate=b'google.com\n'
+        result=self.evaluate()
+        self.assertEqual(result['confusion']['fp'],1)
+        self.assertIn('google.com',result['conflicts']['psl'])
+        self.assertFalse(result['quality_candidate'])
+
+    def test_namespace_grouping_not_signing_policy(self):
+        rules=q.S.load(self.psl,self.sha,conservative=False)
+        for name,expected in [('shared.test','shared.test'),('x.tenant.shared.test','x.tenant.shared.test'),('x.safe.shared.test','safe.shared.test'),('tenant.shared.test',None),('co.test',None),('google.com','google.com')]:
+            with self.subTest(name=name): self.assertEqual(q.group(name,rules),expected)
+        self.val=corpus([('shared.test','negative')]); self.assertEqual(self.evaluate()['confusion']['tn'],1)

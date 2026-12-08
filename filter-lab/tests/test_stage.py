@@ -48,6 +48,19 @@ class StageTest(unittest.TestCase):
     def test_exact_semantics_rejected(self):
         self.meta['semantics'] = 'exact'
         with self.assertRaises(ValueError): self.run_stage()
+    def test_declared_exact_scope(self):
+        self.meta['semantics']='deny-exact'
+        self.data(b'pepouz:ads:scope:v1\ne:ads.test\ne:child.ads.test\n')
+        self.assertTrue(self.run_stage()['technical_gate'])
+        self.assertEqual(self.run_stage()['review']['unique_domains'],2)
+        for body in (b'ads.test\n',b'pepouz:ads:scope:v1\ns:ads.test\n',b'pepouz:ads:scope:v1\ne:ads.test\ns:child.ads.test\n'):
+            self.data(body)
+            with self.assertRaises(ValueError): self.run_stage()
+        self.data(b'pepouz:ads:scope:v1\ne:host.test\n')
+        self.assertFalse(self.run_stage()['technical_gate'])
+        self.meta['family']='security'
+        with self.assertRaises(ValueError): self.run_stage()
+
     def test_invalid_family(self):
         self.meta['family'] = 'mixed'
         with self.assertRaises(ValueError): self.run_stage()

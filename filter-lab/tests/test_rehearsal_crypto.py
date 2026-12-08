@@ -14,7 +14,7 @@ class CryptoRehearsalTest(unittest.TestCase):
         for family,cat in [('advertising','sdk'),('security','phishing')]:
             f=fixtures.ProductionTest(); f.setUp(); self.addCleanup(f.doCleanups); self.fixtures[family]=f.f
             for n in (1,2): f.f.record(f.f.source(n,family=family,category=cat))
-            with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'family':family,'as_of':fixtures.NOW,'candidate':{'sha256':r.digest(b'bad.test\n')}}):
+            with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'validation_freshness':{cat:{'count':1,'stale':0,'unknown_interval':0,'review_hours':720 if family=='advertising' else 24,'oldest':fixtures.NOW,'newest':fixtures.NOW}},'family':family,'as_of':fixtures.NOW,'candidate':{'sha256':r.digest(b'bad.test\n')}}):
                 _,bundle=fixtures.p.produce(f.f.db,family,f'domain,category\nbad.test,{cat}\n'.encode(),f.val,f.dev,f.policy,f.f.psl,f.f.ph,fixtures.NOW)
             db=sqlite3.connect(':memory:',isolation_level=None); self.addCleanup(db.close)
             plan=s.reserve(db,bundle,r.digest(bundle),family,'rehearsal-only',10,fixtures.NOW,'2026-12-07T18:00:00Z',registry_db=f.f.db)
@@ -30,7 +30,7 @@ class CryptoRehearsalTest(unittest.TestCase):
     def test_scoped_exact_roundtrip(self):
         f=fixtures.ProductionTest(); f.setUp(); self.addCleanup(f.doCleanups); f.qualify()
         body=b'pepouz:ads:scope:v1\ne:bad.test\n'
-        with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'family':'advertising','as_of':fixtures.NOW,'candidate':{'sha256':r.digest(body)}}):
+        with patch.object(fixtures.p.q,'evaluate',return_value={'quality_candidate':True,'validation_freshness':{'sdk':{'count':1,'stale':0,'unknown_interval':0,'review_hours':720,'oldest':fixtures.NOW,'newest':fixtures.NOW}},'family':'advertising','as_of':fixtures.NOW,'candidate':{'sha256':r.digest(body)}}):
             m,bundle=f.run_production(b'domain,category,scope\nbad.test,sdk,exact\n')
         self.assertTrue(m['candidate_ready'])
         db=sqlite3.connect(':memory:',isolation_level=None); self.addCleanup(db.close)

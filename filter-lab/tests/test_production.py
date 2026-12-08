@@ -30,6 +30,29 @@ class ProductionTest(unittest.TestCase):
         self.assertEqual(b,b2); self.assertTrue(m['candidate_ready']); self.assertFalse(m['admissible']); self.assertEqual(m['signature'],'forbidden')
         with zipfile.ZipFile(io.BytesIO(b)) as z:
             self.assertEqual(z.read('candidate.txt'),b'bad.test\n'); self.assertEqual(p.r.digest(z.read('candidate.txt')),m['body_sha256']); self.assertEqual(p.r.digest(z.read('evidence.json')),m['evidence_sha256'])
+    def test_exact_sources_through_real_quality_and_signing_plan(self):
+        import sqlite3
+        import signing_plan as sign
+        names=[f'ads{i}.test' for i in range(300)]
+        self.val=corpus([(n,'positive') for n in names]+[(f'good{i}.test','negative') for i in range(3000)])
+        for n in (1,2):
+            body=p.q.SCOPED_HEADER+b''.join(b'e:'+d.encode()+b'\n' for d in names+[f'extra{n}.test'])
+            self.f.record(self.f.source(n,family='advertising',category='sdk',body=body,semantics='deny-exact'),names)
+        selection=('domain,category,scope\n'+''.join(n+',sdk,exact\n' for n in names)).encode()
+        m,b=self.run_production(selection)
+        self.assertTrue(m['candidate_ready'])
+        self.assertFalse(m['admissible'])
+        with zipfile.ZipFile(io.BytesIO(b)) as z:
+            self.assertEqual(len(p.q.parse_candidate('advertising',z.read('candidate.txt'))[1]),300)
+            self.assertEqual(json.loads(z.read('quality.json'))['confusion'],dict(tp=300,fp=0,tn=3000,fn=0))
+        db=sqlite3.connect(':memory:',isolation_level=None); self.addCleanup(db.close)
+        plan=sign.reserve(db,b,p.r.digest(b),'advertising','test-only',0,NOW,'2026-12-07T18:00:00Z',registry_db=self.f.db)
+        self.assertEqual(plan['signature'],'forbidden')
+        suffix=('domain,category\n'+''.join(n+',sdk\n' for n in names)).encode()
+        m,_=self.run_production(suffix)
+        self.assertFalse(m['candidate_ready'])
+        self.assertEqual(len(m['rejected']),300)
+
     def test_invalid_category(self):
         with self.assertRaises(ValueError): self.run_production(b'domain,category\nbad.test,phishing\n')
     def test_empty(self):

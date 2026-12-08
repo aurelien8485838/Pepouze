@@ -13,6 +13,26 @@ class HistoricalAcquisitionTest(unittest.TestCase):
             z.writestr('folder\\acquisition.json', json.dumps([self.row] if rows is None else rows))
             z.writestr('folder\\'+self.name, self.raw if raw is None else raw)
             if duplicate: z.writestr('other/'+self.name, self.raw)
+    def test_duplicate_json_key(self):
+        with zipfile.ZipFile(self.path, 'w') as z:
+            z.writestr('acquisition.json', '[' + json.dumps(self.row)[:-1] + ', "status": "candidate_only"}]')
+            z.writestr(self.name, self.raw)
+        with self.assertRaises(ValueError): m.load_archive(self.path)
+    def test_invalid_byte_count_type(self):
+        self.row['bytes'] = float(len(self.raw)); self.write()
+        with self.assertRaises(ValueError): m.load_archive(self.path)
+    def test_missing_manifest(self):
+        with zipfile.ZipFile(self.path, 'w') as z: z.writestr(self.name, self.raw)
+        with self.assertRaises(ValueError): m.load_archive(self.path)
+    def test_missing_member(self):
+        with zipfile.ZipFile(self.path, 'w') as z: z.writestr('acquisition.json', json.dumps([self.row]))
+        with self.assertRaises(ValueError): m.load_archive(self.path)
+    def test_invalid_row_type(self):
+        self.write(rows=[None])
+        with self.assertRaises(ValueError): m.load_archive(self.path)
+    def test_streaming_archive_hash(self):
+        self.write()
+        self.assertEqual(m.file_sha(self.path), hashlib.sha256(self.path.read_bytes()).hexdigest())
     def test_windows_paths(self):
         self.write(); self.assertEqual(m.load_archive(self.path)[self.name], (self.row, self.raw))
     def test_tampering(self):

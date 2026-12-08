@@ -50,6 +50,9 @@ class TrustPolicyTest(unittest.TestCase):
     def test_revoked(self):
         self.p['revoked']=[self.p['families']['security']['modulus_id']]
         with self.assertRaises(ValueError): self.check()
+    def test_revoked_root(self):
+        self.p['revoked']=[t.identity(self.keys['root'],t.digest(self.keys['root']))[0]]
+        with self.assertRaisesRegex(ValueError,'revoked root'): self.check()
     def test_rotation(self):
         p=self.next(); p['families']['security']=self.entry('replacement',3); p['revoked']=[self.p['families']['security']['modulus_id']]; keys=dict(self.family_keys,security=self.keys['replacement'])
         self.assertTrue(t.transition(self.check(),self.check(p,keys)))
@@ -77,11 +80,19 @@ class TrustPolicyTest(unittest.TestCase):
             doc=t.canonical(p)
             return t.apply(op,db,'security',doc,self.sign(doc),self.keys['root'],t.digest(self.keys['root']),(p['epoch'],t.digest(doc)),keys,dict.fromkeys(rec.FAMILIES,t.digest(self.body)),self.psl,self.ph,NOW,pair)
         db=rec.connect(':memory:'); self.addCleanup(db.close)
+        def peer_read(p,keys):
+            doc=t.canonical(p)
+            return t.apply('recover',db,'advertising',doc,self.sign(doc),self.keys['root'],t.digest(self.keys['root']),(p['epoch'],t.digest(doc)),keys,dict.fromkeys(rec.FAMILIES,t.digest(self.body)),self.psl,self.ph,NOW)
+        doc=t.canonical(self.p)
+        c=f'pepouze.advertising-feed.v1\nrehearsal-only\n1\n{NOW+3600000}\n{len(self.body)}\n{t.digest(self.body)}\n'.encode()
+        t.apply('retain',db,'advertising',doc,self.sign(doc),self.keys['root'],t.digest(self.keys['root']),(1,t.digest(doc)),self.family_keys,dict.fromkeys(rec.FAMILIES,t.digest(self.body)),self.psl,self.ph,NOW,(c+self.sign(c,'advertising').hex().encode()+b'\n',self.body))
         apply('retain',self.p,self.family_keys,pair(1,'security'))
         p=self.next(); p['families']['security']=self.entry('replacement',1); p['revoked']=[self.p['families']['security']['modulus_id']]; keys=dict(self.family_keys,security=self.keys['replacement'])
         self.assertTrue(t.transition(self.check(),self.check(p,keys)))
         with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('recover',p,keys)
+        self.assertEqual(peer_read(p,keys)['families']['advertising']['sequence'],1)
         with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('retain',p,keys,pair(2,'security'))
         with self.assertRaises((ValueError,subprocess.SubprocessError)): apply('retain',p,keys,pair(1,'replacement'))
         apply('retain',p,keys,pair(2,'replacement'))
         self.assertEqual(apply('recover',p,keys)['families']['security']['sequence'],2)
+        self.assertEqual(peer_read(p,keys)['families']['advertising']['sequence'],1)

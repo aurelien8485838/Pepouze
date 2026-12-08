@@ -67,5 +67,16 @@ public final class Packet {
         Dns.put(b,h,53);Dns.put(b,h+2,port);Dns.put(b,h+4,len);System.arraycopy(dns,0,b,h+8,dns.length);
         int c=checksum(b,h,len,sum);Dns.put(b,h+6,c==0?65535:c);return b;
     }
-    public static int checksum(byte[] b,int off,int len,int sum){for(int i=0;i<len;i+=2)sum+=((b[off+i]&255)<<8)|(i+1<len?b[off+i+1]&255:0);while((sum>>>16)!=0)sum=(sum&65535)+(sum>>>16);return (~sum)&65535;}
+    public static int checksum(byte[] b,int off,int len,int sum){
+        // Keep the short-packet loop; for longer packets handle the odd tail once.
+        if(len<=64){
+            for(int i=0;i<len;i+=2)sum+=((b[off+i]&255)<<8)|(i+1<len?b[off+i+1]&255:0);
+        }else{
+            int even=len&~1;
+            for(int i=0;i<even;i+=2)sum+=((b[off+i]&255)<<8)|(b[off+i+1]&255);
+            if((len&1)!=0)sum+=(b[off+even]&255)<<8;
+        }
+        while((sum>>>16)!=0)sum=(sum&65535)+(sum>>>16);
+        return (~sum)&65535;
+    }
 }

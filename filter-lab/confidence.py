@@ -120,7 +120,11 @@ def record(db, seq, candidate, category, domains, review, review_file, at):
             data=f.read(MAX_PROOF+1)
         if r.digest(data)!=row['digest']:
             raise ValueError('candidate digest mismatch')
-        _,members=r.stage.review.qualify.parse_domains(data,max_domains=r.stage.review.qualify.limit_for_family(family))
+        _,typed=r.stage.review.qualify.parse_feed(data,family)
+        expected_scope=b'e' if cfg['semantics']=='deny-exact' else b's'
+        if any(scope!=expected_scope for scope,_ in typed):
+            raise ValueError('candidate scope mismatch')
+        members={d for _,d in typed}
         if any(d.encode('ascii') not in members for d in names):
             raise ValueError('exact candidate membership required')
         # A new collection may not refresh a classification using the same review artifact.
@@ -145,8 +149,10 @@ def conflict(db, name, family, reason, expected, document, at):
     db.execute('INSERT INTO rule_conflicts(domain,family,recorded_at,proof_hash,reason) VALUES(?,?,?,?,?)',(name,family,at,expected,reason))
 
 
-def assess(db,name,family,category,at):
+def assess(db,name,family,category,at,*,scope='suffix'):
     name=domain(name); category_check(family,category); now=r.stamp(at)
+    if scope!='suffix' and not (scope=='exact' and family=='advertising'):
+        raise ValueError('invalid requested scope')
     db.execute('BEGIN')
     try:
         # A conflicting parent OR child may invalidate a suffix claim; never
@@ -159,13 +165,13 @@ def assess(db,name,family,category,at):
                 raise ValueError('evidence integrity mismatch')
             age=(now-r.stamp(report['collected_at_declared'])).total_seconds()
             interval=HOURS.get(category)
-            valid=r.stamp(x['recorded_at'])<=now and eligible(db,row,cfg,report,at)
+            valid=r.stamp(x['recorded_at'])<=now and eligible(db,row,cfg,report,at) and (scope=='exact' or cfg['semantics']=='deny-suffix')
             fresh=interval is not None and 0<=age<interval*3600
             reviewed=all(review[k] for k in ('rights_checked','scope_checked','lineage_checked'))
             entries.append({'id':x['id'],'source':row['source_id'],'observation':row['seq'],'valid_source':valid,
                 'category_fresh':fresh,'review_attested':reviewed,'review_sha256':x['review_hash'],
                 'review':review,'recorded_at':x['recorded_at'],'source_config_sha256':row['config_hash'],
-                'source_independence_group':cfg['independence_group'],'provider':cfg['provider'],'origin':cfg['origin'],
+                'source_semantics':cfg['semantics'],'source_independence_group':cfg['independence_group'],'provider':cfg['provider'],'origin':cfg['origin'],
                 'candidate_sha256':row['digest'],'membership_sha256':x['member_hash'],'collected_at':report['collected_at_declared']})
             if valid and fresh and reviewed:
                 candidates.append((x['id'],row['source_id'],cfg['provider'].strip().casefold(),urlsplit(cfg['origin']).hostname.rstrip('.').casefold(),cfg['independence_group'],review['lineage_group'],row['digest'],x['review_hash'],x['member_hash']))
@@ -186,7 +192,7 @@ def assess(db,name,family,category,at):
         else:
             level,state='C0','no_action'
         result={'schema':'pepouz.filterlab.confidence.v1','domain':name,'family':family,'category':category,'as_of':at,
-                'level':level,'state':state,'qualification':'provisional_operator_attestations_only',
+                'scope':scope,'level':level,'state':state,'qualification':'provisional_operator_attestations_only',
                 'category_review_hours':HOURS.get(category),'evidence':entries,'independent_pair_candidate':pair,
                 'contradictions':conflicts,'admissible':False,'approval':'not_granted','publication':'forbidden'}
         db.commit(); return result
@@ -199,7 +205,7 @@ def main():
     sub=p.add_subparsers(dest='command',required=True)
     a=sub.add_parser('record'); a.add_argument('observation',type=int); a.add_argument('candidate',type=Path); a.add_argument('category'); a.add_argument('domains',type=Path); a.add_argument('review',type=Path); a.add_argument('proof',type=Path)
     a=sub.add_parser('conflict'); a.add_argument('domain'); a.add_argument('family'); a.add_argument('reason'); a.add_argument('sha256'); a.add_argument('proof',type=Path)
-    a=sub.add_parser('assess'); a.add_argument('domain'); a.add_argument('family'); a.add_argument('category')
+    a=sub.add_parser('assess'); a.add_argument('domain'); a.add_argument('family'); a.add_argument('category'); a.add_argument('--scope',choices=('suffix','exact'),default='suffix')
     args=p.parse_args(); db=None
     try:
         db=r.connect(args.db); init(db); at=r.now_stamp()
@@ -209,7 +215,7 @@ def main():
             n=record(db,args.observation,args.candidate,args.category,[x.decode('ascii') for x in sorted(names)],r.read_json(args.review),args.proof,at)
             print(r.canonical({'recorded':n,'approval':'not_granted'}))
         elif args.command=='conflict': conflict(db,args.domain,args.family,args.reason,args.sha256,args.proof,at)
-        else: print(r.canonical(assess(db,args.domain,args.family,args.category,at)))
+        else: print(r.canonical(assess(db,args.domain,args.family,args.category,at,scope=args.scope)))
     except (ValueError,OSError,sqlite3.Error,KeyError,TypeError,RecursionError):
         p.exit(2,'Evidence operation refused; no approval granted.\n')
     finally:

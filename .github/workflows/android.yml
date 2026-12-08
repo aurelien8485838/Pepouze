@@ -2,7 +2,7 @@ name: Android CI — Pépouze
 on:
   workflow_dispatch:
   push:
-    branches: [codex/experimental-dns-21f23, codex/jalon-1-21f119]
+    branches: [codex/experimental-dns-21f23, codex/jalon-1-21f119, codex/jalon-2-recette]
 env:
   ORG_GRADLE_PROJECT_pepouzExperimental: 'true'
 permissions:
@@ -118,8 +118,8 @@ jobs:
           path: experimental/smoltcp/target/${{ matrix.target }}/release/libbloquepub_tcp_spike.so
           if-no-files-found: error
   android-build:
-    if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/jalon-1-21f119'
-    needs: android-native
+    if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/jalon-1-21f119' || github.ref == 'refs/heads/codex/jalon-2-recette'
+    needs: [android-native, dependency-audit, license-evidence]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -166,7 +166,14 @@ jobs:
             python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml
           fi
           python3 scripts/test-experimental-privacy.py
-          bash scripts/test-experimental-feed.sh
+          python3 scripts/test-validate-j1.py
+          python3 scripts/test-review-j1-acquisition.py
+          python3 scripts/test-review-h4-probe.py
+          python3 scripts/test-review-h5-evaluation.py
+          python3 scripts/test-review-host-campaign.py
+          python3 scripts/test-check-checksum-benchmark.py
+          python3 scripts/test-private-filter-tls.py
+          python3 scripts/test-verify-filter-bundle.py
           python3 scripts/test-ui-policy.py
           python3 scripts/test-qualify-security-feed.py
           python3 scripts/test-review-filter-candidate.py
@@ -188,8 +195,8 @@ jobs:
           gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee app/build/reports/security/apk-alignment.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee app/build/reports/security/apk-signature.txt
           python3 scripts/check-tcp-apk.py "$apk"
           release=app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$release"
@@ -199,6 +206,13 @@ jobs:
           test "$(stat -c %s "$release")" -lt 5242880
           cp "$apk" Pepouze-test.apk
           sha256sum Pepouze-test.apk > Pepouze-test.apk.sha256
+          git rev-parse HEAD > app/build/reports/security/apk-commit.txt
+          stat -c %s Pepouze-test.apk > app/build/reports/security/apk-size-bytes.txt
+          cp Pepouze-test.apk.sha256 app/build/reports/security/apk-sha256.txt
+      - name: Check selected buildscript security pins
+        run: python3 scripts/check-maven-pins.py app/build/reports/security/maven-inventory.json
+      - name: Audit resolved Maven coordinates (blocking, no runtime telemetry)
+        run: python3 scripts/audit-maven.py app/build/reports/security/maven-inventory.json app/build/reports/security/maven-audit.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Pepouze-test-experimental-dns
@@ -206,10 +220,6 @@ jobs:
             Pepouze-test.apk
             Pepouze-test.apk.sha256
           if-no-files-found: error
-      - name: Check selected buildscript security pins
-        run: python3 scripts/check-maven-pins.py app/build/reports/security/maven-inventory.json
-      - name: Audit resolved Maven coordinates (blocking, no runtime telemetry)
-        run: python3 scripts/audit-maven.py app/build/reports/security/maven-inventory.json app/build/reports/security/maven-audit.json
       - name: Export Android Lint and security reports
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

@@ -1,3 +1,4 @@
+from contextlib import closing
 import json
 import os
 from unittest.mock import patch
@@ -123,9 +124,10 @@ class CycleTest(unittest.TestCase):
     def test_legacy_journal_not_silently_trusted(self):
         self.db.close()
         self.path.unlink()
-        with cycle.sqlite3.connect(self.path) as old:
+        with closing(cycle.sqlite3.connect(self.path)) as old:
             old.executescript(cycle.SCHEMA)
             old.execute("INSERT INTO cycles VALUES (?,?,?,'ready',?,?)",('security','legacy',AT,HASH,HASH))
+            old.commit()
         self.db=cycle.connect(self.path)
         with self.assertRaisesRegex(ValueError,'legacy journal'):
             self.run_at(at=LATER)

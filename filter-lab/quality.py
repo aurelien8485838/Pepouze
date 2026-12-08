@@ -57,6 +57,35 @@ def metric(k,n,threshold,upper=False):
                 passed=bound is not None and (bound<=threshold if upper else bound>=threshold))
 
 
+def zero_error_minimum(threshold, upper=False):
+    """Minimum independent denominator meeting the actual numerical gate with zero errors."""
+    lo, hi = 1, MAX_ROWS
+    def passes(n):
+        return metric(0 if upper else n, n, threshold, upper)['passed']
+    if not passes(hi):
+        raise ValueError('threshold exceeds supported sample capacity')
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if passes(mid): hi = mid
+        else: lo = mid + 1
+    return lo
+
+
+def sample_plan(family, counts):
+    """Best-case minima, not a sampling prescription or permission to reuse observations."""
+    p, f, t = LIMITS[family]
+    tp, fp, tn, fn = (counts[k] for k in ('tp','fp','tn','fn'))
+    positive, negative = tp + fn, tn + fp
+    minima = {'precision': zero_error_minimum(p), 'fpr': zero_error_minimum(f, True),
+              'recall': zero_error_minimum(t)}
+    denominators = {'precision': tp + fp, 'fpr': negative, 'recall': positive}
+    return dict(zero_error_minimum=minima, observed_denominators=denominators,
+                minimum_shortfall={k: max(0, minima[k]-denominators[k]) for k in minima},
+                observed_positive_fraction=positive/(positive+negative) if positive+negative else None,
+                limitations='Best-case independent counts only; errors may require more observations. '
+                            'No claim of independence, representativeness or real-traffic precision.')
+
+
 def chain(d):
     while True:
         yield d
@@ -65,10 +94,7 @@ def chain(d):
 
 
 def group(name,rules):
-    parts=name.split('.')
-    for i in range(len(parts)-1):
-        if S.blocked('.'.join(parts[i+1:]),rules): return '.'.join(parts[i:])
-    return '.'.join(parts[-2:])
+    return S.registrable(name,rules)
 
 
 def rows(data,family,at,rules):
@@ -78,15 +104,40 @@ def rows(data,family,at,rules):
     for x in reader:
         if len(out)>=MAX_ROWS or set(x)!=set(FIELDS) or any(v is None for v in x.values()): raise ValueError('invalid row')
         name=c.domain(x['domain'])
+        # Public suffixes are namespace boundaries, not independent site observations.
+        domain_group=group(name,rules)
+        if domain_group is None: raise ValueError('public suffix in corpus')
         if name in seen or x['label'] not in ('positive','negative') or x['critical'] not in ('0','1'): raise ValueError('invalid label or duplicate')
         if x['critical']=='1' and x['label']!='negative': raise ValueError('critical positive')
         if not all(r.ID.fullmatch(x[k]) for k in ('operator_group','source_group')): raise ValueError('invalid provenance')
         if r.stamp(x['observed_at'])>now: raise ValueError('future evidence')
         if x['label']=='positive': c.category_check(family,x['category'])
         elif x['category']!='legitimate': raise ValueError('invalid negative category')
-        seen.add(name); out.append(dict(x,domain=name,domain_group=group(name,rules)))
+        seen.add(name); out.append(dict(x,domain=name,domain_group=domain_group))
     if not out: raise ValueError('empty corpus')
     return out
+
+
+def freshness(observations, at):
+    """Positive label freshness is conservative; historical metrics remain descriptive.
+
+    Negative labels have no contractual TTL; report their dates without inventing one.
+    Unknown positive category intervals cannot establish current qualification.
+    """
+    now=r.stamp(at)
+    categories={}
+    for x in observations:
+        category=x['category']
+        summary=categories.setdefault(category,dict(count=0,stale=0,unknown_interval=0,
+            review_hours=c.HOURS.get(category),oldest=x['observed_at'],newest=x['observed_at']))
+        summary['count']+=1
+        summary['oldest']=min(summary['oldest'],x['observed_at'])
+        summary['newest']=max(summary['newest'],x['observed_at'])
+        if x['label']=='positive':
+            hours=c.HOURS.get(category)
+            if hours is None: summary['unknown_interval']+=1
+            elif (now-r.stamp(x['observed_at'])).total_seconds()>=hours*3600: summary['stale']+=1
+    return categories
 
 
 SCOPED_HEADER=Q.SCOPED_HEADER
@@ -106,7 +157,8 @@ def matcher(typed):
 
 def evaluate(family,candidate,validation,development,policy,psl,psl_hash,at,previous=None):
     if family not in LIMITS: raise ValueError('invalid family')
-    rules=S.load(psl,psl_hash)
+    namespace=S.load(psl,psl_hash,conservative=False)
+    rules=S.conservative_rules(namespace)
     report,typed=parse_candidate(family,candidate)
     deny={d for _,d in typed}
     blocks=matcher(typed)
@@ -129,7 +181,9 @@ def evaluate(family,candidate,validation,development,policy,psl,psl_hash,at,prev
     conflicts={'psl':sorted(x.decode() for x in deny if S.blocked(x.decode(),rules)),
                'protected':intersects(protected),'shared_roots':sorted(x.decode() for x in deny if x in shared_a),
                'family_exceptions':intersects(exceptions[family])}
-    val=rows(validation,family,at,rules); dev=rows(development,family,at,rules)
+    val=rows(validation,family,at,namespace); dev=rows(development,family,at,namespace)
+    freshness_report=freshness(val,at)
+    current_labels=not any(x['stale'] or x['unknown_interval'] for x in freshness_report.values())
     overlap={}; repeats={}
     for key in ('domain','domain_group','operator_group','source_group'):
         a={x[key] for x in val}; b={x[key] for x in dev}
@@ -154,15 +208,21 @@ def evaluate(family,candidate,validation,development,policy,psl,psl_hash,at,prev
     metrics={'precision':metric(tp,tp+fp,p),'fpr':metric(fp,fp+tn,f,True),'recall':metric(tp,tp+fn,t)}
     if not independent:
         for m in metrics.values(): m.update(bound95=None,passed=False)
+    plan=sample_plan(family,counts)
+    # Raw denominators are descriptive only. Never imply that correlated rows
+    # have met the independent sampling target.
+    plan['independence_candidate']=independent
+    plan['independent_minimum_shortfall']=plan['minimum_shortfall'].copy() if independent else None
     comparison=None if old is None else dict(previous_sha256=oldreport['sha256'],added_exact=len(typed-old),removed_exact=len(old-typed),changes=changes)
     gates=dict(no_conflicts=not any(conflicts.values()),no_critical_fp=not critical,independence_candidate=independent,
                representativeness_attested=policy['representativeness_attested'],comparison_available=old is not None or policy['initial_candidate'],
-               statistical_bounds=all(m['passed'] for m in metrics.values()))
+               statistical_bounds=all(m['passed'] for m in metrics.values()),
+               current_positive_labels=current_labels)
     return dict(schema='pepouz.filterlab.quality.v1',family=family,as_of=at,candidate=report,psl_sha256=psl_hash,
                 validation_sha256=r.digest(validation),development_sha256=r.digest(development),policy_sha256=r.digest(r.canonical(policy).encode()),
                 review_reference=policy['review_reference'],confusion=counts,categories=categories,metrics=metrics,overlap=overlap,repeated_groups=repeats,
                 validation_rows=len(val),development_rows=len(dev),observation_range=[min(x['observed_at'] for x in val),max(x['observed_at'] for x in val)],
-                conflicts=conflicts,critical_false_positives=critical,comparison=comparison,gates=gates,quality_candidate=all(gates.values()),
+                validation_freshness=freshness_report,sample_plan=plan,conflicts=conflicts,critical_false_positives=critical,comparison=comparison,gates=gates,quality_candidate=all(gates.values()),
                 protocol='provisional_one_sided_exact_95_independent_only',approval='not_granted',admissible=False,publication='forbidden')
 
 

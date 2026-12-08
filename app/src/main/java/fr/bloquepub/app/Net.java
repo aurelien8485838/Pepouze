@@ -140,7 +140,7 @@ final class Net {
     static byte[] probeEndpoint(byte[] q,DnsProfile profile,boolean secondary)throws IOException{
         return probeEndpoint(q,profile,secondary,new Budget(12000),Net::exchangeDns);
     }
-    private static byte[] exchangeDns(String url,byte[] q,Budget budget)throws IOException{
+    static byte[] exchangeDns(String url,byte[] q,Budget budget)throws IOException{
         HttpsURLConnection c=null;
         try{
             budget.check();c=open(url);budget.configure(c,3000,4000);c.setUseCaches(false);

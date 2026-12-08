@@ -73,6 +73,40 @@ class CollectTest(unittest.TestCase):
         with patch.object(c,'download',side_effect=change), self.assertRaisesRegex(ValueError,'changed during acquisition'): self.invoke()
         self.assertEqual(c.r.export(self.f.db)['observations'],[])
 
+class HostsCollectTest(unittest.TestCase):
+    def setUp(self):
+        self.f=fixtures.RegistryTest(); self.f.setUp(); self.addCleanup(self.f.doCleanups)
+        self.f.config.update(semantics='deny-exact', source_format='hosts')
+        self.f.register()
+    def invoke(self, body):
+        f=self.f
+        with patch.object(c.r,'now_stamp',return_value=fixtures.NOW):
+            return c.collect(f.db,f.config['source_id'],f.root,f.psl,f.ph,authorized=True,downloader=lambda _:body)
+    def test_exact_and_provenance(self):
+        from pathlib import Path
+        body=b'# attribution\n127.0.0.1 ads.test\n0.0.0.0 sub.ads.test\n'
+        result=self.invoke(body)
+        self.assertEqual(result['observation']['state'],'prequalified')
+        self.assertEqual(Path(result['raw_source']).read_bytes(),body)
+        self.assertEqual(Path(result['candidate']).read_bytes(),b'pepouz:ads:scope:v1\ne:ads.test\ne:sub.ads.test\n')
+        self.assertEqual(result['observation']['conversion']['source_sha256'],c.r.digest(body))
+        self.assertEqual(result['observation']['conversion']['candidate_sha256'],result['sha256'])
+    def test_refused_conversion(self):
+        with self.assertRaises(ValueError): self.invoke(b'0.0.0.0 ads.test\n192.0.2.1 other.test\n')
+        self.assertEqual(c.r.export(self.f.db)['observations'],[])
+        self.assertEqual(len(list(self.f.root.glob('collection-*/source.hosts'))),1)
+    def test_original_required(self):
+        self.f.c.write_bytes(b'pepouz:ads:scope:v1\ne:ads.test\n')
+        self.assertEqual(self.f.observe()['state'],'quarantine')
+    def test_wrong_semantics(self):
+        self.f.config['semantics']='deny-suffix'
+        with self.assertRaises(ValueError): c.r.validate(self.f.config)
+    def test_original_digest_mismatch(self):
+        f=self.f; raw=f.root/'original'; raw.write_bytes(b'0.0.0.0 ads.test\n')
+        f.c.write_bytes(b'pepouz:ads:scope:v1\ne:ads.test\n')
+        result=c.r.observe(f.db,f.config['source_id'],f.c,c.r.digest(f.c.read_bytes()),f.psl,f.ph,fixtures.COLLECTED,fixtures.NOW,raw_source=raw,raw_sha256='a'*64)
+        self.assertEqual(result['state'],'quarantine')
+
 class CollectCliQuotaTest(unittest.TestCase):
     def setUp(self):
         import tempfile

@@ -61,6 +61,15 @@ public final class DnsProviderQualification {
         return rcode+"\t"+version+"\t"+(codes.isEmpty()?"-":codes.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
     }
 
+    // Host-only candidate: no change to the Android profile or failover.
+    static final String CLEANBROWSING="https://doh.cleanbrowsing.org/doh/security-filter/";
+    static byte[] probeCandidate(byte[] q,Net.Budget budget,Net.DnsExchange exchange)throws IOException{
+        Dns.Question question=Dns.question(q);
+        if(question==null||!java.util.Arrays.asList(NAMES).contains(question.name)||(Dns.u16(q,question.end-4)!=1&&Dns.u16(q,question.end-4)!=28))throw new IOException("Invalid test query");
+        budget.check();byte[] r=exchange.exchange(CLEANBROWSING,q,budget);budget.check();
+        if(!Dns.validResponse(q,r,question))throw new IOException("Invalid envelope");
+        return r;
+    }
     public static void main(String[] args){
         if(args.length<1||args.length>2||!"--consent-public-tests".equals(args[0])||(args.length==2&&!"--edns".equals(args[1]))){System.err.println("Explicit public-test consent required");System.exit(2);}
         SecureRandom random=new SecureRandom();int errors=0;
@@ -70,6 +79,12 @@ public final class DnsProviderQualification {
             try{byte[] response=Net.probeEndpoint(q,profile,secondary);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
             catch(IOException|RuntimeException e){errors++;status="ERROR_"+e.getClass().getSimpleName();details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
             System.out.println(profile+"\t"+(secondary?"secondary":"primary")+"\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
+        }
+        for(String name:NAMES)for(int type:new int[]{1,28}){
+            byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
+            try{byte[] response=probeCandidate(q,new Net.Budget(12000),Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
+            catch(IOException|RuntimeException e){errors++;status="ERROR_"+e.getClass().getSimpleName();details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
+            System.out.println("CLEANBROWSING_CANDIDATE\tsecondary\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }
         if(errors!=0)System.exit(1);
     }

@@ -40,6 +40,15 @@ public final class DnsProviderQualificationTest {
         ok(edns.length==classic.length+11);ok(Dns.u16(edns,10)==1);
         ok(Dns.u16(edns,classic.length+1)==41);ok(Dns.u16(edns,classic.length+3)==1232);
         ok(Dns.u16(edns,classic.length+9)==0);ok(Dns.question(edns).end==classic.length);
+        byte[] candidate= DnsProviderQualification.query("example.com",1,42);
+        byte[] answer=NetworkTest.answer(candidate,10);
+        AtomicInteger candidateCalls=new AtomicInteger();
+        Net.Budget candidateBudget=new Net.Budget(12000);
+        ok(DnsProviderQualification.probeCandidate(candidate,candidateBudget,(url,query,b)->{
+            candidateCalls.incrementAndGet();ok(url.equals("https://doh.cleanbrowsing.org/doh/security-filter/"));ok(query==candidate&&b==candidateBudget);return answer;
+        })==answer);ok(candidateCalls.get()==1);
+        try{DnsProviderQualification.probeCandidate(candidate,candidateBudget,(url,query,b)->new byte[0]);throw new AssertionError();}catch(IOException e){ok(true);}
+        try{DnsProviderQualification.probeCandidate(new byte[0],candidateBudget,(url,query,b)->{throw new AssertionError();});throw new AssertionError();}catch(IOException e){ok(true);}
         System.out.println("DNS provider qualification: "+checks+" assertions OK (fixed public names, one endpoint, aggregate response)");
     }
 }
