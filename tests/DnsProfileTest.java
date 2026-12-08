@@ -47,6 +47,36 @@ public final class DnsProfileTest {
             calls.clear();deadline.set(0);Net.Budget errorBudget=new Net.Budget(1,deadline::get);
             fail(SocketTimeoutException.class,()->Net.resolveProfile(q,profile,errorBudget,(url,query,b)->{calls.add(url);deadline.set(2_000_000L);throw new IOException();}));ok(calls.size()==1);
         }
+        // Exercise the new factory, not only the underlying transport.
+        List<String> protectedCalls=new ArrayList<>();
+        Net.DnsExchange protectedExchange=(url,query,b)->{
+            protectedCalls.add(url);
+            if(protectedCalls.size()==1)throw new SocketTimeoutException();
+            return NetworkTest.answer(query,10);
+        };
+        for(H4Admission.Outcome admission:H4Admission.Outcome.values()){
+            if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW)
+                fail(IOException.class,()->Net.protectiveUpstream(admission,protectedExchange));
+        }
+        fail(IOException.class,()->Net.protectiveUpstream(null,protectedExchange));
+        ok(protectedCalls.isEmpty());
+        H4Admission.Outcome admitted=H4Admission.evaluateV12(true,false,true,true,true,true);
+        Resolver.Upstream protectedUpstream=Net.protectiveUpstream(admitted,protectedExchange);
+        ok(Dns.validResponse(q,protectedUpstream.resolve(q),Dns.question(q)));
+        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://protective.joindns4.eu/dns-query")));
+        protectedCalls.clear();
+        Resolver.Upstream unavailable=Net.protectiveUpstream(admitted,(url,query,b)->{
+            protectedCalls.add(url);throw new IOException("offline");
+        });
+        fail(IOException.class,()->unavailable.resolve(q));
+        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://protective.joindns4.eu/dns-query")));
+        protectedCalls.clear();
+        byte[] policyRefusal=Dns.error(q,Dns.question(q),5);
+        Resolver.Upstream refusalRoute=Net.protectiveUpstream(admitted,(url,query,b)->{
+            protectedCalls.add(url);return policyRefusal;
+        });
+        ok(refusalRoute.resolve(q)==policyRefusal);
+        ok(protectedCalls.equals(Collections.singletonList("https://security.cloudflare-dns.com/dns-query")));
         // A future H4 integration must use separate fixed Resolver instances.
         AtomicLong profileClock=new AtomicLong();
         java.util.concurrent.atomic.AtomicInteger standardCalls=new java.util.concurrent.atomic.AtomicInteger(), protectiveCalls=new java.util.concurrent.atomic.AtomicInteger();
