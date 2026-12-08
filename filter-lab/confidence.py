@@ -149,6 +149,13 @@ def conflict(db, name, family, reason, expected, document, at):
     db.execute('INSERT INTO rule_conflicts(domain,family,recorded_at,proof_hash,reason) VALUES(?,?,?,?,?)',(name,family,at,expected,reason))
 
 
+def operational_status(candidates, conflicts):
+    """V1.2 review status, not admission; contradictions always prevail."""
+    if conflicts:
+        return 'quarantine'
+    return 'reviewed_source_candidate' if candidates else 'insufficient_evidence'
+
+
 def assess(db,name,family,category,at,*,scope='suffix'):
     name=domain(name); category_check(family,category); now=r.stamp(at)
     if scope!='suffix' and not (scope=='exact' and family=='advertising'):
@@ -194,6 +201,7 @@ def assess(db,name,family,category,at,*,scope='suffix'):
         result={'schema':'pepouz.filterlab.confidence.v1','domain':name,'family':family,'category':category,'as_of':at,
                 'scope':scope,'level':level,'state':state,'qualification':'provisional_operator_attestations_only',
                 'category_review_hours':HOURS.get(category),'evidence':entries,'independent_pair_candidate':pair,
+                'operational_status_v12':operational_status(candidates,conflicts),
                 'contradictions':conflicts,'admissible':False,'approval':'not_granted','publication':'forbidden'}
         db.commit(); return result
     except BaseException:
