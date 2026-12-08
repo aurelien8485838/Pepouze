@@ -1,0 +1,81 @@
+name: J2 strict Maven rehearsal (unapproved)
+on:
+  push:
+    branches: [codex/jalon-2-maven-strict]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  strict-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.14.8'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: J2-Maven-origin-review-UNREVIEWED
+          run-id: 48055778762
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: Pepouze-Lint
+          run-id: 48072355518
+          github-token: ${{ github.token }}
+          path: ci84
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: native-*
+          run-id: 48072355518
+          github-token: ${{ github.token }}
+          path: native-out
+      - name: Strict build from clean Gradle home, no approval or publication
+        run: |
+          set -euo pipefail
+          test "$(cat ci84/security/apk-commit.txt)" = 857532c4241274afe5845115931afc6f761091a6
+          test "$(cat candidate/commit.txt)" = 1c5da355c8172e7b4259c1df50e979a2369dc7af
+          printf '%s\n' '4320d49bcdd9712120f49b4d0560b1a6208626d2113245169f5c9258c9d3ca34  candidate/verification-metadata.candidate.xml' | sha256sum -c -
+          python3 scripts/check-maven-checksums.py candidate/verification-metadata.candidate.xml
+          python3 -c 'import json; r=json.load(open("candidate/origins.json")); assert r["approval"]=="UNREVIEWED" and r["status"]=="matched" and r["counts"]==dict(match=539,mismatch=0,incomplete=0) and r["metadata_sha256"]=="4320d49bcdd9712120f49b4d0560b1a6208626d2113245169f5c9258c9d3ca34"'
+          test ! -e gradle/verification-metadata.xml
+          mkdir -p gradle evidence
+          export GRADLE_USER_HOME="$(mktemp -d "$RUNNER_TEMP/gradle-strict.XXXXXX")"
+          trap 'rm -f gradle/verification-metadata.xml; rm -rf "$GRADLE_USER_HOME"' EXIT
+          cp candidate/verification-metadata.candidate.xml gradle/verification-metadata.xml
+          for pair in 'aarch64-linux-android:arm64-v8a' 'armv7-linux-androideabi:armeabi-v7a' 'i686-linux-android:x86' 'x86_64-linux-android:x86_64'; do
+            dst="app/src/main/jniLibs/${pair#*:}"
+            mkdir -p "$dst"
+            cp "native-out/native-${pair%:*}/libbloquepub_tcp_spike.so" "$dst/"
+          done
+          gradle --no-daemon --no-configuration-cache --console=plain --dependency-verification strict :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          cmp ci84/security/maven-inventory.json app/build/reports/security/maven-inventory.json
+          cmp candidate/verification-metadata.candidate.xml gradle/verification-metadata.xml
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          python3 scripts/check-tcp-apk.py "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk"
+          test "$(stat -c %s "$apk")" -lt 5242880
+          sha256sum "$apk" > evidence/apk-sha256.txt
+          stat -c %s "$apk" > evidence/apk-size.txt
+          git rev-parse HEAD > evidence/commit.txt
+          cp app/build/reports/security/maven-inventory.json evidence/
+          printf '%s\n' 'UNREVIEWED; rehearsal only, no approval or publication' > evidence/STATUS.txt
+          git diff --exit-code
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: J2-Maven-strict-rehearsal-UNREVIEWED
+          path: evidence/
+          if-no-files-found: warn
