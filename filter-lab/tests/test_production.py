@@ -70,3 +70,21 @@ class ProductionTest(unittest.TestCase):
         self.qualify()
         with patch.object(p.q,'evaluate',return_value={'quality_candidate':True}):
             m,b=self.run_production(b'domain,category\nbad.test,sdk\nother.test,sdk\n'); self.assertEqual(m['domains'],2); self.assertFalse(m['candidate_ready'])
+
+    def test_v12_single_source_real_pipeline(self):
+        body=p.q.SCOPED_HEADER+b'e:bad.test\n'
+        self.f.record(self.f.source(1,family='advertising',category='sdk',body=body,semantics='deny-exact'))
+        selection=b'domain,category,scope\nbad.test,sdk,exact\n'
+        args=(self.f.db,'advertising',selection,self.val,self.dev,self.policy,self.f.psl,self.f.ph,NOW)
+        m,b=p.produce(*args,operational=True)
+        self.assertTrue(m['operational_recipe_ready'])
+        self.assertFalse(m['candidate_ready'])
+        self.assertFalse(m['admissible'])
+        with zipfile.ZipFile(io.BytesIO(b)) as z:
+            self.assertEqual(z.read('operational-recipe.txt'),body)
+            self.assertNotIn('candidate.txt',z.namelist())
+        self.policy['exceptions']['advertising']=['bad.test']
+        m,b=p.produce(*args,operational=True)
+        self.assertFalse(m['operational_recipe_ready'])
+        with zipfile.ZipFile(io.BytesIO(b)) as z:
+            self.assertNotIn('operational-recipe.txt',z.namelist())
