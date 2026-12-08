@@ -62,11 +62,16 @@ public final class DnsProviderQualification {
     }
 
     // Host-only candidate: no change to the Android profile or failover.
+    static final String QUAD9="https://dns.quad9.net/dns-query";
     static final String CLEANBROWSING="https://doh.cleanbrowsing.org/doh/security-filter/";
     static byte[] probeCandidate(byte[] q,Net.Budget budget,Net.DnsExchange exchange)throws IOException{
+        return probeCandidate(CLEANBROWSING,q,budget,exchange);
+    }
+    static byte[] probeCandidate(String endpoint,byte[] q,Net.Budget budget,Net.DnsExchange exchange)throws IOException{
+        if(!CLEANBROWSING.equals(endpoint)&&!QUAD9.equals(endpoint))throw new IOException("Unknown test endpoint");
         Dns.Question question=Dns.question(q);
         if(question==null||!java.util.Arrays.asList(NAMES).contains(question.name)||(Dns.u16(q,question.end-4)!=1&&Dns.u16(q,question.end-4)!=28))throw new IOException("Invalid test query");
-        budget.check();byte[] r=exchange.exchange(CLEANBROWSING,q,budget);budget.check();
+        budget.check();byte[] r=exchange.exchange(endpoint,q,budget);budget.check();
         if(!Dns.validResponse(q,r,question))throw new IOException("Invalid envelope");
         return r;
     }
@@ -78,17 +83,17 @@ public final class DnsProviderQualification {
         if(args.length<1||args.length>2||!"--consent-public-tests".equals(args[0])||(args.length==2&&!"--edns".equals(args[1]))){System.err.println("Explicit public-test consent required");System.exit(2);}
         SecureRandom random=new SecureRandom();int errors=0;
         System.out.println("profile\tendpoint\ttest\ttype\tstatus\tms\trcode_low\ttc\tanswers\tzero_address_rr\tnonzero_address_rr\tcname_rr\trcode_full\tedns_version\tede_codes");
-        for(Net.DnsProfile profile:Net.DnsProfile.values())for(boolean secondary:new boolean[]{false,true})for(String name:NAMES)for(int type:new int[]{1,28}){
+        for(Net.DnsProfile profile:Net.DnsProfile.values())for(boolean secondary:new boolean[]{false,true})if(!(profile==Net.DnsProfile.PROTECTIVE_CANDIDATE&&secondary))for(String name:NAMES)for(int type:new int[]{1,28}){
             byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
             try{byte[] response=Net.probeEndpoint(q,profile,secondary);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
             catch(IOException|RuntimeException e){errors++;status=errorCategory(e);details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
             System.out.println(profile+"\t"+(secondary?"secondary":"primary")+"\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }
-        for(String name:NAMES)for(int type:new int[]{1,28}){
+        for(String endpoint:new String[]{CLEANBROWSING,QUAD9})for(String name:NAMES)for(int type:new int[]{1,28}){
             byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
-            try{byte[] response=probeCandidate(q,new Net.Budget(12000),Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
+            try{byte[] response=probeCandidate(endpoint,q,new Net.Budget(12000),Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
             catch(IOException|RuntimeException e){errors++;status=errorCategory(e);details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
-            System.out.println("CLEANBROWSING_CANDIDATE\tsecondary\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
+            System.out.println((endpoint.equals(QUAD9)?"QUAD9_CANDIDATE":"CLEANBROWSING_CANDIDATE")+"\tsecondary\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }
         if(errors!=0)System.exit(1);
     }

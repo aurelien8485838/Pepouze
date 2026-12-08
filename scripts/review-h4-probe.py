@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 
 HEADER = 'profile endpoint test type status ms rcode_low tc answers zero_address_rr nonzero_address_rr cname_rr rcode_full edns_version ede_codes'.split()
-ENDPOINTS = {('STANDARD','primary'): 'Cloudflare standard', ('STANDARD','secondary'): 'Google standard', ('PROTECTIVE_CANDIDATE','primary'): 'Cloudflare security', ('PROTECTIVE_CANDIDATE','secondary'): 'DNS4EU security', ('CLEANBROWSING_CANDIDATE','secondary'): 'CleanBrowsing security'}
+ENDPOINTS = {('STANDARD','primary'): 'Cloudflare standard', ('STANDARD','secondary'): 'Google standard', ('PROTECTIVE_CANDIDATE','primary'): 'Cloudflare security', ('QUAD9_CANDIDATE','secondary'): 'Quad9 security', ('CLEANBROWSING_CANDIDATE','secondary'): 'CleanBrowsing security'}
 NAMES = ('example.com','malware.testcategory.com','test.joindns4.eu')
 EXPECTED = {(p,e,n,t) for p,e in ENDPOINTS for n in NAMES for t in ('1','28')}
 

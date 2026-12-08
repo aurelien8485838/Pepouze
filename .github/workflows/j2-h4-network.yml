@@ -27,7 +27,7 @@ jobs:
           # No redirects, no insecure TLS, no response body or IP in the receipt.
           python3 -c 'import sys; sys.stdout.buffer.write(bytes.fromhex("123401000001000000000000076578616d706c6503636f6d0000010001"))' > "$RUNNER_TEMP/h4-query.bin"
           {
-            for endpoint in https://security.cloudflare-dns.com/dns-query https://protective.joindns4.eu/dns-query; do
+            for endpoint in https://security.cloudflare-dns.com/dns-query https://dns.quad9.net/dns-query; do
               printf 'endpoint=%s\n' "$endpoint"
               rc=0
               curl --disable --http1.1 --proto '=https' --connect-timeout 5 --max-time 12 --max-filesize 65535 --silent --output /dev/null --write-out 'http=%{http_code} version=%{http_version} tls_verify=%{ssl_verify_result}\n' -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' -H 'Cache-Control: no-cache, no-store' -H 'Accept-Encoding: identity' -A Pepouze --data-binary @"$RUNNER_TEMP/h4-query.bin" "$endpoint" || rc=$?
