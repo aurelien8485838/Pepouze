@@ -34,7 +34,29 @@ jobs:
           folder = pathlib.Path('j2-ads-evidence')
           url = 'https://adaway.org/hosts.txt'
           raw = download(url)
-          header = [line for line in raw.decode('utf-8-sig').splitlines() if line.startswith('#')][:100]
+          # Retain exact initial comment block, without redistributing the rules.
+          lines = raw.decode('utf-8-sig').splitlines()
+          header = []
+          for line in lines:
+              if line.startswith('#') or not line.strip():
+                  header.append(line)
+              else:
+                  break
+          if not header or len(header) > 500:
+              raise ValueError('missing or oversized attribution header')
+          notice = '\n'.join(header) + '\n'
+          if 'creativecommons.org/licenses/by/3.0/' not in notice.lower():
+              raise ValueError('expected CC BY 3.0 declaration missing; rights review required')
+          if 'adaway' not in notice.lower():
+              raise ValueError('expected source attribution missing')
+          provenance = {'schema':'pepouz.ads.provenance.v1','source':url,
+                        'source_sha256':hashlib.sha256(raw).hexdigest(),
+                        'source_header':notice,
+                        'declared_license':'CC-BY-3.0',
+                        'license_uri':'https://creativecommons.org/licenses/by/3.0/',
+                        'transformation':'extract, normalize and deduplicate exact hosts; no suffix expansion',
+                        'upstream_rights_reviewed':False,'admitted':False}
+          (folder / 'attribution-review.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
           report = {'source': url, 'sha256': hashlib.sha256(raw).hexdigest(),
                     'bytes': len(raw), 'collected_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                     'header_sample': header, 'admitted': False, 'redistribution_authorized': False}
@@ -51,6 +73,8 @@ jobs:
               source = pathlib.Path(tmp) / 'hosts.txt'
               source.write_bytes(raw)
               result, body = load('prepare-advertising-candidate').prepare_exact_hosts(source, psl, psl_hash)
+              provenance['candidate_sha256'] = result.get('candidate_sha256')
+              (folder / 'attribution-review.json').write_text(json.dumps(provenance,indent=2),encoding='utf-8')
               result['psl_provenance'] = 'runner JDK; measured digest, not independently approved'
               result['admitted'] = False
               (folder / 'conversion-review.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
