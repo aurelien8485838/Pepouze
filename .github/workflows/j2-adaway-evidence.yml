@@ -1,0 +1,44 @@
+name: J2 AdAway source evidence
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/jalon-2-recette
+    paths:
+      - .github/workflows/j2-adaway-evidence.yml
+permissions:
+  contents: read
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Acquire source for review only
+        run: |
+          mkdir -p j2-ads-evidence
+          timeout 45s python3 - <<'PY'
+          import sys, pathlib, hashlib, json, datetime
+          sys.path.insert(0, 'filter-lab')
+          from collect import download
+          folder = pathlib.Path('j2-ads-evidence')
+          url = 'https://adaway.org/hosts.txt'
+          raw = download(url)
+          header = [line for line in raw.decode('utf-8-sig').splitlines() if line.startswith('#')][:100]
+          report = {'source': url, 'sha256': hashlib.sha256(raw).hexdigest(),
+                    'bytes': len(raw), 'collected_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                    'header_sample': header, 'admitted': False, 'redistribution_authorized': False}
+          # Do not redistribute the raw list pending rights review.
+          (folder / 'source-review.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+          print(json.dumps(report, ensure_ascii=True))
+          PY
+      - name: Preserve source review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: j2-adaway-review
+          path: j2-ads-evidence/source-review.json
+          if-no-files-found: warn
+          retention-days: 30
