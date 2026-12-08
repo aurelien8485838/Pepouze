@@ -1,0 +1,15 @@
+name: J2 H5 corpus preflight tests
+on:
+  push:
+    branches: [codex/jalon-2-h5-corpus]
+permissions:
+  contents: read
+jobs:
+  corpus-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s filter-lab/tests
