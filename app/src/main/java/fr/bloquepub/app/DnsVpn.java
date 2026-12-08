@@ -175,7 +175,10 @@ public final class DnsVpn extends VpnService {
             appliedAppExclusions=java.util.Collections.unmodifiableSet(applied);
             excludedAppsApplied=userExclusion;
             final long token=++generation;final ParcelFileDescriptor fd=tun;
-            final Resolver localResolver=new Resolver(Net::resolve, SystemClock::elapsedRealtime,()->Rules.current().generation());resolver=localResolver;watchNetwork();
+            final Resolver localResolver=new Resolver(H4Admission.tunnelUpstream(
+                    Rules.securityRequested(this),
+                    !Rules.securityExceptionsRequested(this).trim().isEmpty()),
+                    SystemClock::elapsedRealtime,()->Rules.current().generation());resolver=localResolver;watchNetwork();
             workers=new ThreadPoolExecutor(4,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));workers.allowCoreThreadTimeOut(true);
             tcpWorkers=new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));tcpWorkers.allowCoreThreadTimeOut(true);
             final NetworkDiagnostics stats=NetworkDiagnostics.forTunnel(((PepouzeApp)getApplication()).advertisingCounter());diagnostics=stats;localResolver.diagnostics(stats);
