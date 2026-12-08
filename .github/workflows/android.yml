@@ -212,6 +212,15 @@ jobs:
           python3 scripts/check-tcp-apk.py "$apk"
           release=app/build/outputs/apk/release/app-release-unsigned.apk
           test -s "$release"
+          # The shell-launched recipe must never exist in a delivery APK.
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > app/build/reports/security/debug-manifest.txt
+          "$aapt" dump xmltree "$release" AndroidManifest.xml > app/build/reports/security/release-manifest.txt
+          grep -F 'fr.bloquepub.app.DohRecipeActivity' app/build/reports/security/debug-manifest.txt
+          if grep -F 'DohRecipeActivity' app/build/reports/security/release-manifest.txt; then
+            echo "::error::Debug-only qualification activity found in release"
+            exit 1
+          fi
           python3 scripts/check-tcp-apk.py "$release"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$release"
           test "$(stat -c %s "$apk")" -lt 5242880
