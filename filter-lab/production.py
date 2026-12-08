@@ -22,6 +22,8 @@ def operational_gate(decisions, report):
     return (bool(decisions)
             and all(x.get('operational_status_v12')=='reviewed_source_candidate' for x in decisions)
             and all(report['gates'][k] is True for k in ('no_conflicts','no_critical_fp','comparison_available','current_positive_labels'))
+            and report['gates']['representativeness_attested'] is True
+            and report['gates']['independence_candidate'] is True
             and not any(report['overlap'].values())
             and report['confusion']['tp']>0 and report['confusion']['tn']>0
             and report['confusion']['fp']==0)
