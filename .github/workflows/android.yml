@@ -94,7 +94,311 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.93.1 --profile minimal --target '${{ matrix.target }}'
       - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
-      - run: sdkmanager 'ndk;27.2.12479018'
+      - name: Install exact NDK with bounded retry
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sdkmanager 'ndk;27.2.12479018'; then
+              break
+            fi
+            test "$attempt" -lt 3 || exit 1
+            sleep "$((attempt * 5))"
+          done
+          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018[[:space:]]*
+      - name: Cross compile native library
+        working-directory: experimental/smoltcp
+        env:
+          RUST_TARGET: ${{ matrix.target }}
+          CLANG: ${{ matrix.compiler }}
+        run: |
+          set -euo pipefail
+          linker="${ANDROID_HOME}/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/$CLANG"
+          var="CARGO_TARGET_$(echo "$RUST_TARGET" | tr '[:lower:]-' '[:upper:]_')_LINKER"
+          export "$var=$linker"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+          cargo +1.93.1 build --locked --release --target "$RUST_TARGET"
+          elf="target/$RUST_TARGET/release/libbloquepub_tcp_spike.so"
+          "$(dirname "$linker")/llvm-readelf" -lW "$elf" > elf-layout.txt
+          python3 ../../scripts/check-elf-alignment.py elf-layout.txt
+          "$(dirname "$linker")/llvm-readelf" --dyn-syms --wide "$elf" > elf-symbols.txt
+          python3 ../../scripts/check-native-symbols.py elf-symbols.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-${{ matrix.target }}
+          path: experimental/smoltcp/target/${{ matrix.target }}/release/libbloquepub_tcp_spike.so
+          if-no-files-found: error
+  android-build:
+    if: github.ref == 'refs/heads/codex/experimental-dns-21f23' || github.ref == 'refs/heads/codex/jalon-1-21f119' || github.ref == 'refs/heads/codex/jalon-2-recette'
+    needs: [android-native, dependency-audit, license-evidence]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.14.8'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: native-*
+          path: native-out
+      - name: Assemble unified debug and release APKs
+        run: |
+          set -euo pipefail
+          for pair in 'aarch64-linux-android:arm64-v8a' 'armv7-linux-androideabi:armeabi-v7a' 'i686-linux-android:x86' 'x86_64-linux-android:x86_64'; do
+            target="${pair%:*}"
+            abi="${pair#*:}"
+            dst="app/src/main/jniLibs/$abi"
+            mkdir -p "$dst"
+            cp "native-out/native-$target/libbloquepub_tcp_spike.so" "$dst/"
+            test -s "$dst/libbloquepub_tcp_spike.so"
+          done
+          bash scripts/test.sh
+          python3 -m unittest discover -s filter-lab/tests
+          bash scripts/test-experimental-feed.sh
+          python3 scripts/test-ci-checks.py
+          python3 scripts/test-gradle-reports.py
+          python3 scripts/test-maven-audit.py
+          python3 scripts/test-maven-pins.py
+          python3 scripts/test-maven-checksums.py
+          python3 scripts/test-maven-expanded.py
+          python3 scripts/test-maven-origins.py
+          python3 scripts/test-compare-endurance.py
+          if test -f gradle/verification-metadata.xml; then
+            python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml
+          fi
+          python3 scripts/test-experimental-privacy.py
+          python3 scripts/test-validate-j1.py
+          python3 scripts/test-review-j1-acquisition.py
+          python3 scripts/test-review-h4-probe.py
+          python3 scripts/test-review-h5-evaluation.py
+          python3 scripts/test-review-host-campaign.py
+          python3 scripts/test-check-checksum-benchmark.py
+          python3 scripts/test-private-filter-tls.py
+          python3 scripts/test-verify-filter-bundle.py
+          python3 scripts/test-ui-policy.py
+          python3 scripts/test-qualify-security-feed.py
+          python3 scripts/test-review-filter-candidate.py
+          python3 scripts/test-prepare-advertising-candidate.py
+          python3 scripts/test-sign-security-feed.py
+          python3 scripts/test-verify-security-distribution.py
+          python3 scripts/test-probe-security-host.py
+          python3 scripts/check-branding.py
+          mkdir -p app/build/reports/security
+          if test ! -f gradle/verification-metadata.xml; then
+            echo "::warning::Maven SHA-256 metadata not yet approved; development build only"
+          fi
+          gradle --version > app/build/reports/security/gradle-version.txt
+          gradle --no-daemon --dependency-verification strict --console=plain buildEnvironment :app:buildEnvironment > app/build/reports/security/gradle-build-environment.txt
+          for cfg in debugRuntimeClasspath releaseRuntimeClasspath; do
+            gradle --no-daemon --dependency-verification strict --console=plain :app:dependencies --configuration "$cfg" > "app/build/reports/security/$cfg.txt"
+          done
+          python3 scripts/check-gradle-reports.py app/build/reports/security
+          gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee app/build/reports/security/apk-alignment.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk" | tee app/build/reports/security/apk-signature.txt
+          python3 scripts/check-tcp-apk.py "$apk"
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$release"
+          python3 scripts/check-tcp-apk.py "$release"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$release"
+          test "$(stat -c %s "$apk")" -lt 5242880
+          test "$(stat -c %s "$release")" -lt 5242880
+          cp "$apk" Pepouze-test.apk
+          sha256sum Pepouze-test.apk > Pepouze-test.apk.sha256
+          git rev-parse HEAD > app/build/reports/security/apk-commit.txt
+          stat -c %s Pepouze-test.apk > app/build/reports/security/apk-size-bytes.txt
+          cp Pepouze-test.apk.sha256 app/build/reports/security/apk-sha256.txt
+      - name: Check selected buildscript security pins
+        run: python3 scripts/check-maven-pins.py app/build/reports/security/maven-inventory.json
+      - name: Audit resolved Maven coordinates (blocking, no runtime telemetry)
+        run: python3 scripts/audit-maven.py app/build/reports/security/maven-inventory.json app/build/reports/security/maven-audit.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Pepouze-test-experimental-dns
+          path: |
+            Pepouze-test.apk
+            Pepouze-test.apk.sha256
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+      - name: Export Android Lint and security reports
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Pepouze-Lint
+          path: |
+            app/build/reports/lint-results*
+            app/build/reports/security/
+          if-no-files-found: warn
+  android-doh-recipe:
+    if: github.ref == 'refs/heads/codex/jalon-2-recette'
+    needs: android-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: Pepouze-test-experimental-dns
+          path: recipe
+      - name: Run real Android TLS and binary POST recipe
+        run: bash scripts/run-android-doh-recipe.sh
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: Android-DoH-recipe
+          path: evidence/
+          if-no-files-found: warn
+  maven-checksum-candidate:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/audit-maven-1.9.6'
+    needs: android-native
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.14.8'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: native-*
+          path: native-out
+      - name: Collect unreviewed Gradle checksum candidate (no publication)
+        run: |
+          set -euo pipefail
+          test ! -e gradle/verification-metadata.xml
+          export GRADLE_USER_HOME="$(mktemp -d "$RUNNER_TEMP/gradle-evidence.XXXXXX")"
+          first_home="$GRADLE_USER_HOME"
+          second_home="$(mktemp -d "$RUNNER_TEMP/gradle-replay.XXXXXX")"
+          trap 'rm -rf "$first_home" "$second_home"' EXIT
+          for pair in 'aarch64-linux-android:arm64-v8a' 'armv7-linux-androideabi:armeabi-v7a' 'i686-linux-android:x86' 'x86_64-linux-android:x86_64'; do
+            target="${pair%:*}"
+            abi="${pair#*:}"
+            dst="app/src/main/jniLibs/$abi"
+            mkdir -p "$dst"
+            cp "native-out/native-$target/libbloquepub_tcp_spike.so" "$dst/"
+            test -s "$dst/libbloquepub_tcp_spike.so"
+          done
+          mkdir -p maven-evidence
+          gradle --no-daemon --no-configuration-cache --console=plain --write-verification-metadata sha256 :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          test -s gradle/verification-metadata.xml
+          python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml
+          cp gradle/verification-metadata.xml maven-evidence/verification-metadata.candidate.xml
+          cp app/build/reports/security/maven-inventory.json maven-evidence/maven-inventory.first.json
+          export GRADLE_USER_HOME="$second_home"
+          rm -rf .gradle build app/build
+          gradle --no-daemon --no-configuration-cache --console=plain --dependency-verification strict :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          cmp gradle/verification-metadata.xml maven-evidence/verification-metadata.candidate.xml
+          cp app/build/reports/security/maven-inventory.json maven-evidence/
+          cmp maven-evidence/maven-inventory.first.json maven-evidence/maven-inventory.json
+          # A deliberately incorrect AGP checksum must cause a verification failure,
+          # not merely an unrelated non-zero Gradle exit. Never export it as a candidate.
+          python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml --negative-copy "$RUNNER_TEMP/maven-negative.xml"
+          cp "$RUNNER_TEMP/maven-negative.xml" gradle/verification-metadata.xml
+          negative_status=0
+          gradle --no-daemon --no-configuration-cache --console=plain --dependency-verification strict help > maven-evidence/negative-test.log 2>&1 || negative_status=$?
+          cp maven-evidence/verification-metadata.candidate.xml gradle/verification-metadata.xml
+          test "$negative_status" -ne 0
+          grep -Fi 'Dependency verification failed' maven-evidence/negative-test.log
+          grep -F 'gradle-8.13.2.jar' maven-evidence/negative-test.log
+          git diff --exit-code
+          git rev-parse HEAD > maven-evidence/commit.txt
+          printf '%s\n' 'UNREVIEWED: observed hashes only; strict replay is not provenance validation.' > maven-evidence/STATUS.txt
+          (cd maven-evidence && sha256sum verification-metadata.candidate.xml maven-inventory.json maven-inventory.first.json commit.txt STATUS.txt negative-test.log > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Maven-checksum-candidate-UNREVIEWED
+          path: maven-evidence/
+          if-no-files-found: error
+  release:
+    # Publication disabled for development builds; enable only after validation.
+    if: ${{ false }} # 1.4.1: hard lock; unified device validation pending
+    needs: [android-build, dependency-audit, license-evidence]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '8.14.8'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3 # v4.0.3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: native-*
+          path: native-out
+      - name: Install required native libraries
+        run: |
+          set -euo pipefail
+          for pair in 'aarch64-linux-android:arm64-v8a' 'armv7-linux-androideabi:armeabi-v7a' 'i686-linux-android:x86' 'x86_64-linux-android:x86_64'; do
+            target="${pair%:*}"
+            abi="${pair#*:}"
+            dst="app/src/main/jniLibs/$abi"
+            mkdir -p "$dst"
+            cp "native-out/native-$target/libbloquepub_tcp_spike.so" "$dst/"
+            test -s "$dst/libbloquepub_tcp_spike.so"
+          done
+      - name: Verify tag
+        run: |
+          version=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          test "v$version" = "$GITHUB_REF_NAME"
+      - name: Signed APK
+        env:
+          BP_KEY_B64: ${{ secrets.BP_KEY_B64 }}
+          BP_STORE_PASSWORD: ${{ secrets.BP_STORE_PASSWORD }}
+          BP_KEY_PASSWORD: ${{ secrets.BP_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export BP_KEYSTORE="$RUNNER_TEMP/bloquepub.jks"
+          trap 'rm -f "$BP_KEYSTORE"' EXIT
+          test -n "$BP_KEY_B64" && test -n "$BP_STORE_PASSWORD" && test -n "$BP_KEY_PASSWORD"
+          printf '%s' "$BP_KEY_B64" | base64 --decode > "$BP_KEYSTORE"
+          test -s gradle/verification-metadata.xml
+          python3 scripts/check-maven-checksums.py gradle/verification-metadata.xml
+          gradle --no-daemon --dependency-verification strict :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk BloquePub.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose BloquePub.apk
+          python3 scripts/check-tcp-apk.py BloquePub.apk
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 BloquePub.apk
+          test "$(stat -c %s BloquePub.apk)" -lt 5242880
+          sha256sum BloquePub.apk > BloquePub.apk.sha256
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" BloquePub.apk BloquePub.apk.sha256 --verify-tag --title "Pépouze $GITHUB_REF_NAME" --generate-notes
+ "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
       - name: Cross compile native library
         working-directory: experimental/smoltcp
         env:

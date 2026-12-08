@@ -36,6 +36,26 @@ public final class DohDeviceRecipe extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         StringBuilder report=new StringBuilder();
+        // Diagnostics for the fixed test endpoints only. No user identifiers,
+        // traffic, exception messages or changes to network security settings.
+        android.content.Context target=getTargetContext();
+        android.content.Context test=getContext();
+        report.append("target INTERNET granted=").append(target.checkSelfPermission(android.Manifest.permission.INTERNET)==android.content.pm.PackageManager.PERMISSION_GRANTED).append('\n');
+        report.append("test INTERNET granted=").append(test.checkSelfPermission(android.Manifest.permission.INTERNET)==android.content.pm.PackageManager.PERMISSION_GRANTED).append('\n');
+        try{
+            android.net.ConnectivityManager cm=target.getSystemService(android.net.ConnectivityManager.class);
+            android.net.Network network=cm.getActiveNetwork();
+            android.net.NetworkCapabilities caps=network==null?null:cm.getNetworkCapabilities(network);
+            report.append("active network=").append(network!=null)
+                  .append(" internet=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                  .append(" validated=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)).append('\n');
+        }catch(Exception e){report.append("network diagnostic ").append(e.getClass().getSimpleName()).append('\n');}
+        for(String host:new String[]{"security.cloudflare-dns.com","protective.joindns4.eu"}){
+            try{
+                report.append("bootstrap ").append(host).append(" addresses=")
+                      .append(java.net.InetAddress.getAllByName(host).length).append('\n');
+            }catch(Exception e){report.append("bootstrap failed ").append(host).append(' ').append(e.getClass().getSimpleName()).append('\n');}
+        }
         int passed=0;
         for(boolean secondary:new boolean[]{false,true}){
             for(String name:new String[]{"example.com","www.iana.org"}){
