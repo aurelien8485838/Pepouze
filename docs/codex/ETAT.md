@@ -1,3 +1,5 @@
+**J2 — CI93 validée (354 tests FL, huit jobs obligatoires), Maven strict isolé réussi, H4 transport partiellement qualifié ; droits, C3, H5 et renouvellement réel ouverts. Voir J2-CHEMIN-CRITIQUE-20261208.md. Aucune publication.**
+
 **J2 — CI81 et CI82 intégralement réussies (331 puis 333 tests FL) ; qualification Maven isolée 539/539 correspondances, aucune divergence, rapport non approuvé. Voir J2-PREUVES-MAVEN-20261208.md. Droits/H4/H5 et renouvellement réel ouverts ; aucune publication.**
 
 **J2 — CI80 : huit jobs obligatoires réussis sur 1c0cf582 ; nouvelle recette multi-cycle hors réseau avec interruption de processus ajoutée, résultats à vérifier. Voir AUDIT-J2-RENOUVELLEMENT-PROCESSUS.md. Qualification opérationnelle réelle toujours ouverte.**
