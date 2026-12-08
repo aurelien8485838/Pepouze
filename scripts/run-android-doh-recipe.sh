@@ -62,6 +62,26 @@ test -n "$app" && test -n "$testapk"
 (cd "$(dirname "$app")" && sha256sum -c Pepouze-test.apk.sha256)
 adb install "$app"
 adb install "$testapk"
+# A freshly booted guest can resolve from shell before ConnectivityService
+# assigns a default network to ordinary application UIDs.
+adb shell svc wifi enable
+adb shell svc data enable
+adb shell input keyevent 82
+network_ready=0
+for attempt in $(seq 1 45); do
+  timeout 10s adb shell dumpsys connectivity > evidence/connectivity-after-install.txt
+  if grep -Eq 'Active default network: [0-9]+' evidence/connectivity-after-install.txt; then
+    network_ready=1
+    break
+  fi
+  sleep 2
+done
+if [ "$network_ready" != 1 ]; then
+  echo "::error::Android ConnectivityService has no active default network"
+  exit 1
+fi
+# Allow network callbacks to propagate to the installed application.
+sleep 5
 timeout 180s adb shell am instrument -w -r fr.bloquepub.app.experimental.test/fr.bloquepub.app.DohDeviceRecipe | tee evidence/doh.txt
 grep -F 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
 grep -F 'INSTRUMENTATION_CODE: -1' evidence/doh.txt

@@ -22,20 +22,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48178146742" --jq '.head_sha' | grep -Fx 6d77987d3985f8d48cfe740cc850fa589dca08d5
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48178146742/jobs" --jq '.jobs[] | select(.name=="android-build") | .conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48184133935" --jq '.head_sha' | grep -Fx b7461fc7c2712a56f03a364ac56991c44889dc70
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48184133935/jobs" --jq '.jobs[] | select(.name=="android-build") | .conclusion' | grep -Fx success
       - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: Pepouze-test-experimental-dns
           path: recipe
-          run-id: 48178146742
+          run-id: 48184133935
           github-token: ${{ github.token }}
       - name: Run real Android TLS and binary POST recipe
         run: bash scripts/run-android-doh-recipe.sh
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: Android-DoH-replay-48178146742
+          name: Android-DoH-replay-48184133935
           path: evidence/
           if-no-files-found: warn
