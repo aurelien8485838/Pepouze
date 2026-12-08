@@ -31,6 +31,9 @@ jobs:
           printf '%s\n' "$review" > h4-evidence/review-exit.txt
           (cd h4-evidence && sha256sum commit.txt start-utc.txt scope.txt probe.tsv probe-exit.txt review.json review-exit.txt > SHA256SUMS.txt)
           cat h4-evidence/review.json
+          # Fixed public test names and numeric diagnostics only (no IP or provider text).
+          cat h4-evidence/probe.tsv
+          printf 'probe_exit=%s review_exit=%s\n' "$status" "$review"
           test "$status" -eq 0
           test "$review" -eq 0
       - name: Preserve receipt even on failure
