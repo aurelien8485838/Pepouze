@@ -25,7 +25,7 @@ jobs:
       - name: Acquire source for review only
         run: |
           mkdir -p j2-ads-evidence
-          timeout 90s python3 - <<'PY'
+          timeout 180s python3 - <<'PY'
           import sys, pathlib, hashlib, json, datetime
           sys.path.insert(0, 'filter-lab')
           from collect import download
@@ -65,6 +65,60 @@ jobs:
               completed = subprocess.run(['java', '-cp', str(classes), 'fr.bloquepub.app.LiveAdvertisingCandidateTest', str(candidate)], check=True, timeout=10, capture_output=True, text=True)
               print(completed.stdout)
               (folder / 'java-review.json').write_text(json.dumps({'candidate_sha256': result['candidate_sha256'], 'status': 'passed', 'summary': completed.stdout.strip(), 'admitted': False}, indent=2), encoding='utf-8')
+              # Independent fresh acquisition, same isolated test trust anchors.
+              import recovery
+              from contextlib import closing
+              root = pathlib.Path(tmp)
+              second_raw = download(url)
+              second_source = root / 'second.hosts'
+              second_source.write_bytes(second_raw)
+              second_report, second_body = load('prepare-advertising-candidate').prepare_exact_hosts(second_source, psl, psl_hash)
+              if second_body is None:
+                  raise ValueError('second conversion refused')
+              keys, policy = {}, {}
+              for family in recovery.FAMILIES:
+                  key = root / (family + '.key')
+                  pub = root / (family + '.pub')
+                  subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(key)],check=True,capture_output=True,timeout=10)
+                  subprocess.run(['openssl','pkey','-in',str(key),'-pubout','-out',str(pub)],check=True,capture_output=True,timeout=10)
+                  keys[family] = key
+                  p = pub.read_bytes()
+                  policy[family] = (p,'rehearsal-only',hashlib.sha256(p).hexdigest(),hashlib.sha256(body).hexdigest())
+              now = int(datetime.datetime.now(datetime.timezone.utc).timestamp()*1000)
+              expires = now + 3600000
+              def pair(seq, payload):
+                  digest = hashlib.sha256(payload).hexdigest()
+                  canonical = f'pepouze.advertising-feed.v1\nrehearsal-only\n{seq}\n{expires}\n{len(payload)}\n{digest}\n'.encode()
+                  signature = subprocess.run(['openssl','dgst','-sha256','-sign',str(keys['advertising'])],input=canonical,check=True,capture_output=True,timeout=10).stdout
+                  return canonical + signature.hex().encode() + b'\n', payload
+              def reviewed(payload):
+                  updated = dict(policy)
+                  updated['advertising'] = (*policy['advertising'][:3], hashlib.sha256(payload).hexdigest())
+                  return updated
+              dbpath = root / 'retained.sqlite'
+              with closing(recovery.connect(dbpath)) as db:
+                  recovery.retain_family(db,'advertising',pair(1,body),reviewed(body),psl,psl_hash,now,0)
+                  recovery.retain_family(db,'advertising',pair(2,second_body),reviewed(second_body),psl,psl_hash,now,1)
+                  manifest, payload = pair(3,second_body)
+                  try:
+                      recovery.retain_family(db,'advertising',(manifest,payload+b'x'),reviewed(second_body),psl,psl_hash,now,2)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError('corrupt replacement accepted')
+              with closing(recovery.connect(dbpath)) as db:
+                  recovered = recovery.recover_family(db,'advertising',reviewed(second_body),psl,psl_hash,now,2)
+                  if recovered['families']['advertising']['sequence'] != 2:
+                      raise AssertionError('retained sequence lost')
+                  try:
+                      recovery.recover_family(db,'advertising',reviewed(second_body),psl,psl_hash,expires,2)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError('expired generation accepted')
+              renewal = {'first_sha256':result['candidate_sha256'],'second_sha256':second_report['candidate_sha256'],'same_content':body==second_body,'accepted_sequences':[1,2],'corrupt_update_refused':True,'reopened_sequence':2,'expiry_refused':True,'trust':'ephemeral rehearsal keys only','admitted':False}
+              (folder / 'renewal-review.json').write_text(json.dumps(renewal,indent=2),encoding='utf-8')
+              print(json.dumps(renewal,ensure_ascii=True))
           PY
       - name: Preserve source review
         if: always()
