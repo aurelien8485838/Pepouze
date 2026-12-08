@@ -329,7 +329,11 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         self.assertIn('resolveProfile(q,DnsProfile.STANDARD,new Budget(12000),Net::exchangeDns)',net)
         self.assertEqual(net.count('PROTECTIVE_CANDIDATE'),2)
         admission=(policy.JAVA/'H4Admission.java').read_text()
-        self.assertIn('static final boolean APPROVED_ROUTE = false;',admission)
+        for flag in ('POLICY_QUALIFIED','PRIMARY_ANDROID_QUALIFIED','BACKUP_ANDROID_QUALIFIED','ROUTING_QUALIFIED','RELEASE_REVIEWED'):
+            self.assertIn('private static final boolean '+flag+' = false;',admission)
+        self.assertIn('static final boolean APPROVED_ROUTE = RELEASE_REVIEWED &&',admission)
+        self.assertIn('evaluateV12(true,false,POLICY_QUALIFIED,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,ROUTING_QUALIFIED)',admission)
+        self.assertNotIn('evaluateV12(true,false,true,true,true,true)',admission)
         self.assertIn('if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;',admission)
         self.assertIn('if (exceptionsPresent) return q->{throw new java.io.IOException',admission)
         self.assertIn('if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW)',net)

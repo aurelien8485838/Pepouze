@@ -4,14 +4,20 @@ package fr.bloquepub.app;
 final class H4Admission {
     // Build-reviewed evidence only. Keep the candidate off until BOTH providers,
     // policy and Android routing are qualified; no remote or preference override.
-    static final boolean APPROVED_ROUTE = false;
+    private static final boolean POLICY_QUALIFIED = false;
+    private static final boolean PRIMARY_ANDROID_QUALIFIED = false;
+    private static final boolean BACKUP_ANDROID_QUALIFIED = false;
+    private static final boolean ROUTING_QUALIFIED = false;
+    private static final boolean RELEASE_REVIEWED = false;
+    static final boolean APPROVED_ROUTE = RELEASE_REVIEWED &&
+        POLICY_QUALIFIED && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED && ROUTING_QUALIFIED;
     private H4Admission() {}
     static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent)
             throws java.io.IOException {
         if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;
         // An approved route must not silently downgrade when exceptions change.
         if (exceptionsPresent) return q->{throw new java.io.IOException("Exceptions DNS incompatibles");};
-        return Net.protectiveUpstream(evaluateV12(true,false,true,true,true,true));
+        return Net.protectiveUpstream(evaluateV12(true,false,POLICY_QUALIFIED,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,ROUTING_QUALIFIED));
     }
     enum Outcome {
         DISABLED_BY_CHOICE, EXCEPTIONS_INCOMPATIBLE, NOT_QUALIFIED,

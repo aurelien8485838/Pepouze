@@ -43,7 +43,7 @@ public final class DohDeviceRecipe extends Instrumentation {
                     long start=android.os.SystemClock.elapsedRealtime();
                     try{
                         byte[] q=query(name,type);
-                        byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary,new Net.Budget(12000));
+                        byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary);
                         if((r[3]&15)!=0||((r[6]&255)<<8|(r[7]&255))==0)
                             throw new java.io.IOException("no positive answer");
                         passed++;
@@ -61,10 +61,10 @@ public final class DohDeviceRecipe extends Instrumentation {
             boolean secondary=i!=0;
             try{
                 byte[] q=query(names[i],1);
-                byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary,new Net.Budget(12000));
+                byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary);
                 int[] expected=secondary?new int[]{51,15,69,11}:new int[]{0,0,0,0};
                 // Independently query a nonprotective control, without visiting the domain.
-                byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false,new Net.Budget(12000));
+                byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
                 if(!substitution(q,r,expected)||(control[3]&15)!=0||
                    ((control[6]&255)<<8|(control[7]&255))==0||substitution(q,control,expected))
                     throw new java.io.IOException("substitution not demonstrated");
