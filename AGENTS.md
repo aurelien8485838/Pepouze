@@ -1,3 +1,5 @@
+> **Priorité V1.2 (8 décembre 2026)** : lire `docs/codex/AVENANT-PO-V1.2.md` avant toute tâche. Les dispositions incompatibles ci-dessous sont historiques.
+
 > **Avenant PO V1.1 prioritaire (7 décembre 2026)** : lire `docs/codex/REFERENTIEL-V1.1/` (cahier des charges, mandat, feuille de route et matrices). Les portes antérieures sont historiques ; les exigences finales restent inchangées hors arbitrage simplicité antérieur.
 
 # Pépouz' — consignes permanentes pour Codex

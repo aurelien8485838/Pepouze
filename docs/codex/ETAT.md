@@ -1,3 +1,5 @@
+**J2 — mandat V1.2 : simplification des portes et du modèle de confiance autorisée par le PO. Voir AVENANT-PO-V1.2.md. Implémentation et preuves opérationnelles encore nécessaires ; J2 ouvert.**
+
 **J2 — CI93 validée (354 tests FL, huit jobs obligatoires), Maven strict isolé réussi, H4 transport partiellement qualifié ; droits, C3, H5 et renouvellement réel ouverts. Voir J2-CHEMIN-CRITIQUE-20261208.md. Aucune publication.**
 
 **J2 — CI81 et CI82 intégralement réussies (331 puis 333 tests FL) ; qualification Maven isolée 539/539 correspondances, aucune divergence, rapport non approuvé. Voir J2-PREUVES-MAVEN-20261208.md. Droits/H4/H5 et renouvellement réel ouverts ; aucune publication.**
