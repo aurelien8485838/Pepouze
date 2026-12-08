@@ -15,7 +15,10 @@ test -s "$ANDROID_AVD_HOME/pepouz-recipe.ini"
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 "$ANDROID_HOME/emulator/emulator" -accel-check
 adb start-server
-"$ANDROID_HOME/emulator/emulator" -avd pepouz-recipe -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
+# Explicit bootstrap DNS for this disposable emulator only; application DoH unchanged.
+getent ahostsv4 security.cloudflare-dns.com > evidence/host-bootstrap.txt
+getent ahostsv4 protective.joindns4.eu >> evidence/host-bootstrap.txt
+"$ANDROID_HOME/emulator/emulator" -avd pepouz-recipe -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -dns-server 1.1.1.1,8.8.8.8 -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
 emu_pid=$!
 trap 'status=$?; tail -100 evidence/emulator.log || true; adb devices -l || true; adb -s emulator-5554 emu kill || true; kill "$emu_pid" 2>/dev/null || true; exit "$status"' EXIT
 export ANDROID_SERIAL=emulator-5554
@@ -31,6 +34,28 @@ for attempt in $(seq 1 120); do
   sleep 2
 done
 test "$(timeout 5s adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+# Boot complete does not imply network ready. Wait for actual guest resolution.
+# ICMP may be blocked; a parsed IPv4 address in ping output proves lookup only.
+ready=0
+for attempt in $(seq 1 30); do
+  : > evidence/guest-bootstrap.txt
+  for host in security.cloudflare-dns.com protective.joindns4.eu; do
+    timeout 6s adb shell ping -c 1 -W 1 "$host" >> evidence/guest-bootstrap.txt 2>&1 || true
+  done
+  if grep -Eq '^PING security\.cloudflare-dns\.com \([0-9.]+\)' evidence/guest-bootstrap.txt &&
+     grep -Eq '^PING protective\.joindns4\.eu \([0-9.]+\)' evidence/guest-bootstrap.txt; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+cat evidence/guest-bootstrap.txt
+adb shell dumpsys connectivity > evidence/connectivity.txt
+adb shell ip route > evidence/routes.txt
+if [ "$ready" != 1 ]; then
+  echo "::error::Guest DNS bootstrap unavailable; application qualification not executed"
+  exit 1
+fi
 app=$(find recipe -name Pepouze-test.apk -type f)
 testapk=$(find recipe -name app-debug-androidTest.apk -type f)
 test -n "$app" && test -n "$testapk"
