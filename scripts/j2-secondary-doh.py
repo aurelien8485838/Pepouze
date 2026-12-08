@@ -3,7 +3,7 @@
 import argparse, base64, hashlib, json, pathlib, struct, time, urllib.request, unittest
 
 ENDPOINT = 'https://doh.cleanbrowsing.org/doh/security-filter/'
-NAMES = ('example.com','www.iana.org','malware.testcategory.com')
+NAMES = ('example.com','www.iana.org','malware.testcategory.com','test-malware.testpanw.com')
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
 
@@ -18,10 +18,10 @@ def classify(raw,q):
     return {'rcode':flags&15,'answer_count':an,'authority_count':ns,'additional_count':ar,
             'transport':'response_received','classification':'not_assessed'}
 
-def request(name,qtype):
+def request(name,qtype,endpoint=ENDPOINT):
     q=question(name,qtype)
-    url=ENDPOINT+'?dns='+base64.urlsafe_b64encode(q).rstrip(b'=').decode('ascii')
-    row={'name':name,'qtype':qtype}
+    url=endpoint+'?dns='+base64.urlsafe_b64encode(q).rstrip(b'=').decode('ascii')
+    row={'name':name,'qtype':qtype,'endpoint':endpoint}
     started=time.monotonic()
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
@@ -50,7 +50,8 @@ def main():
     if not a.authorize_network or not a.output: p.error('explicit network consent and output required')
     rows=[request(n,t) for n in NAMES for t in (1,28)]
     ok=all(r['transport']=='response_received' for r in rows)
-    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows}
+    reference=[request(n,t,'https://cloudflare-dns.com/dns-query') for n in NAMES for t in (1,28)]
+    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
     with a.output.open('x') as out: json.dump(report,out,indent=2)
     print(json.dumps(report,ensure_ascii=True))
     return int(not ok)
