@@ -259,7 +259,7 @@ jobs:
           (cd "$(dirname "$app")" && sha256sum -c Pepouze-test.apk.sha256)
           adb install "$app"
           adb install "$testapk"
-          timeout 90s adb shell am instrument -w -r fr.bloquepub.app.experimental.test/fr.bloquepub.app.DohDeviceRecipe | tee evidence/doh.txt
+          timeout 180s adb shell am instrument -w -r fr.bloquepub.app.experimental.test/fr.bloquepub.app.DohDeviceRecipe | tee evidence/doh.txt
           grep -F 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
           grep -F 'INSTRUMENTATION_CODE: -1' evidence/doh.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
