@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Secondary provider wire DoH transport smoke; never infer blocking from failure."""
-import argparse, base64, hashlib, json, pathlib, struct, time, urllib.request, unittest
+import argparse, base64, hashlib, json, pathlib, struct, time, urllib.request, unittest, subprocess
 
 ENDPOINT = 'https://doh.cleanbrowsing.org/doh/security-filter/'
 NAMES = ('example.com','www.iana.org','malware.testcategory.com','test-malware.testpanw.com')
@@ -26,11 +26,21 @@ def request(name,qtype,endpoint=ENDPOINT):
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
         req=urllib.request.Request(url,headers={'Accept':'application/dns-message','User-Agent':'Pepouz-J2-probe/1.0'})
-        with opener.open(req,timeout=8) as resp:
-            if resp.status!=200 or resp.headers.get_content_type()!='application/dns-message': raise ValueError('unexpected HTTP envelope')
-            raw=resp.read(65536)
+        if endpoint in ('https://protective.joindns4.eu/dns-query','https://unfiltered.joindns4.eu/dns-query'):
+            # HTTP/2 negotiation; default certificate validation, no redirect, no proxy.
+            result=subprocess.run(['curl','-q','--http2','--proto','=https','--noproxy','*','--connect-timeout','4','--max-time','8','--max-filesize','65535','--fail','--silent','--show-error','--header','Accept: application/dns-message','--write-out','\n%{http_code} %{content_type} %{http_version}',url],capture_output=True,timeout=10)
+            if result.returncode:
+                raise ValueError('curl transport failure: '+result.stderr.decode('utf-8','replace')[:150])
+            raw,sep,meta=result.stdout.rpartition(b'\n')
+            if not sep or meta.split()!=[b'200',b'application/dns-message',b'2']:
+                raise ValueError('unexpected HTTP/2 envelope')
+            row['http_version']='2'
+        else:
+            with opener.open(req,timeout=8) as resp:
+                if resp.status!=200 or resp.headers.get_content_type()!='application/dns-message': raise ValueError('unexpected HTTP envelope')
+                raw=resp.read(65536)
         row.update(classify(raw,q),sha256=hashlib.sha256(raw).hexdigest(),wire_base64=base64.b64encode(raw).decode('ascii'))
-    except (OSError,ValueError) as exc: row.update(transport='error',detail=str(exc)[:200])
+    except (OSError,ValueError,subprocess.TimeoutExpired) as exc: row.update(transport='error',detail=str(exc)[:200])
     row['elapsed_ms']=round((time.monotonic()-started)*1000)
     return row
 
