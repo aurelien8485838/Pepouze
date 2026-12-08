@@ -136,7 +136,8 @@ class MavenAudit(unittest.TestCase):
     def test_workflow_fails_closed_and_exports_diagnostics(self):
         text = (pathlib.Path(__file__).resolve().parents[1]/'.github/workflows/android.yml').read_text()
         scan = text.index('run: python3 scripts/audit-maven.py')
-        self.assertLess(text.index('name: Pepouze-test-experimental-dns'), scan)
+        # Recipe APK must only be exported after the blocking Maven scan.
+        self.assertGreater(text.index('name: Pepouze-test-experimental-dns'), scan)
         self.assertGreater(text.index('name: Pepouze-Lint'), scan)
         self.assertIn('if: always()', text[scan: text.index('  release:', scan)])
         self.assertNotIn('continue-on-error', text)
