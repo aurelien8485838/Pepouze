@@ -155,6 +155,19 @@ def matcher(typed):
     return lambda d: d in exact or r.stage.review.covered(d,suffix)
 
 
+def provenance_conflicts(val, dev):
+    """Shared candidate-blind independence checks; no attestation implied."""
+    overlap={}; repeats={}
+    for key in ('domain','domain_group','operator_group','source_group'):
+        a={x[key] for x in val}; b={x[key] for x in dev}
+        overlap[key]=len(a&b); repeats[key]=len(val)-len(a)
+    # Reject exact ancestor/descendant overlap even when PSL grouping differs.
+    vnames={x['domain'].encode() for x in val}; dnames={x['domain'].encode() for x in dev}
+    overlap['suffix']=len(vnames&{a for d in dnames for a in chain(d)})+len(dnames&{a for d in vnames for a in chain(d)})
+    repeats['suffix']=sum(any(a in vnames for a in list(chain(d))[1:]) for d in vnames)
+    return overlap, repeats
+
+
 def evaluate(family,candidate,validation,development,policy,psl,psl_hash,at,previous=None):
     if family not in LIMITS: raise ValueError('invalid family')
     namespace=S.load(psl,psl_hash,conservative=False)
@@ -184,14 +197,7 @@ def evaluate(family,candidate,validation,development,policy,psl,psl_hash,at,prev
     val=rows(validation,family,at,namespace); dev=rows(development,family,at,namespace)
     freshness_report=freshness(val,at)
     current_labels=not any(x['stale'] or x['unknown_interval'] for x in freshness_report.values())
-    overlap={}; repeats={}
-    for key in ('domain','domain_group','operator_group','source_group'):
-        a={x[key] for x in val}; b={x[key] for x in dev}
-        overlap[key]=len(a&b); repeats[key]=len(val)-len(a)
-    # Reject exact ancestor/descendant overlap even when PSL grouping differs.
-    vnames={x['domain'].encode() for x in val}; dnames={x['domain'].encode() for x in dev}
-    overlap['suffix']=len(vnames&ancestors(dnames))+len(dnames&ancestors(vnames))
-    repeats['suffix']=sum(any(a in vnames for a in list(chain(d))[1:]) for d in vnames)
+    overlap, repeats = provenance_conflicts(val, dev)
     independent=policy['independence_attested'] and not any(overlap.values()) and not any(repeats.values())
     counts=dict(tp=0,fp=0,tn=0,fn=0); categories={}; critical=[]; changes=[]; old=None
     if previous is not None:

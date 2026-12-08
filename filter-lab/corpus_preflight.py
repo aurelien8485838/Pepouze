@@ -10,18 +10,7 @@ def preflight(family, validation, development, psl, psl_hash, at):
     namespace=q.S.load(psl,psl_hash,conservative=False)
     val=q.rows(validation,family,at,namespace)
     dev=q.rows(development,family,at,namespace)
-    overlaps={}
-    repeats={}
-    for key in ('domain','domain_group','operator_group','source_group'):
-        a={x[key] for x in val}
-        b={x[key] for x in dev}
-        overlaps[key]=len(a&b)
-        repeats[key]=len(val)-len(a)
-    v={x['domain'].encode() for x in val}
-    d={x['domain'].encode() for x in dev}
-    def ancestors(names): return {a for n in names for a in q.chain(n)}
-    overlaps['suffix']=len(v&ancestors(d))+len(d&ancestors(v))
-    repeats['suffix']=sum(any(a in v for a in list(q.chain(n))[1:]) for n in v)
+    overlaps, repeats = q.provenance_conflicts(val, dev)
     positives=sum(x['label']=='positive' for x in val)
     negatives=len(val)-positives
     plan=q.sample_plan(family,dict(tp=positives,fp=0,tn=negatives,fn=0))
