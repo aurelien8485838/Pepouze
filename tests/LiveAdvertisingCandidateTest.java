@@ -32,10 +32,26 @@ public final class LiveAdvertisingCandidateTest {
                 negative++;
             }
         }
-        for(String name:List.of("example.com","www.iana.org","service-public.fr","ameli.fr","franceconnect.gouv.fr")) {
-            if(index.decision(name)!=FilterIndex.Decision.ALLOW) throw new AssertionError("essential control blocked");
+        // Fixed, source-independent critical-service smoke controls. No traffic,
+        // personal data or claim of representative statistical sampling.
+        List<String> critical=List.of(
+                "example.com","www.iana.org",
+                "service-public.fr","www.service-public.fr","ameli.fr","www.ameli.fr",
+                "assure.ameli.fr","franceconnect.gouv.fr","impots.gouv.fr","www.impots.gouv.fr",
+                "caf.fr","www.caf.fr","francetravail.fr","www.francetravail.fr",
+                "ants.gouv.fr","masecurite.interieur.gouv.fr","sante.fr","www.sante.fr",
+                "monespacesante.fr","www.monespacesante.fr","laposte.fr","www.laposte.fr",
+                "sncf-connect.com","www.sncf-connect.com","banque-france.fr","www.banque-france.fr",
+                "cert.ssi.gouv.fr","cybermalveillance.gouv.fr","www.cybermalveillance.gouv.fr",
+                "android.com","google.com","accounts.google.com","play.google.com",
+                "connectivitycheck.gstatic.com","www.google.com","apple.com","www.apple.com",
+                "microsoft.com","login.microsoftonline.com","github.com","api.github.com",
+                "adaway.org","security.cloudflare-dns.com","protective.joindns4.eu");
+        for(String name:critical) {
+            if(index.decision(name)!=FilterIndex.Decision.ALLOW) throw new AssertionError("essential control blocked: "+name);
             negative++;
         }
+        System.out.println("Critical-service smoke controls: "+critical.size()+"/"+critical.size()+" allowed; no representative FPR claim");
         String chosen=expected.stream().sorted().findFirst().orElseThrow();
         if(parsed.index(Set.of(chosen)).decision(chosen)!=FilterIndex.Decision.ALLOW)
             throw new AssertionError("exception ignored");
