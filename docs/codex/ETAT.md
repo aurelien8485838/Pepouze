@@ -1,3 +1,5 @@
+**J2 — CI80 : huit jobs obligatoires réussis sur 1c0cf582 ; nouvelle recette multi-cycle hors réseau avec interruption de processus ajoutée, résultats à vérifier. Voir AUDIT-J2-RENOUVELLEMENT-PROCESSUS.md. Qualification opérationnelle réelle toujours ouverte.**
+
 **J2 — consolidation du 8 décembre 2026 : CI79 validée sur bf7bde20 ; recette Windows native réussie sur 8cc43251 (3508572 octets, signature debug v2), Filter Lab 330/330 sur 9da5f08d. Intégration du correctif Python et de la préqualification H5 ; CI de consolidation à vérifier. Le workflow Windows isolé conserve la correction de journalisation. H4, corpus réels, droits et renouvellement opérationnel restent ouverts. Voir J2-REGISTRE-PREUVES-20261208.md. Aucune admission ou publication.**
 
 **21f156 — J2 : contrôle APK borné avant décompression, 31 contrôles CI et 9 supply-chain réussis ; recette réelle encore ouverte. Voir AUDIT-21F156.md.**
