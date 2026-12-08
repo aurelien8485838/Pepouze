@@ -12,6 +12,8 @@ on:
       - app/src/main/java/fr/bloquepub/app/RuleParser.java
       - app/src/main/java/fr/bloquepub/app/SecurityDomainFeed.java
       - scripts/prepare-advertising-candidate.py
+      - filter-lab/recovery.py
+      - filter-lab/rehearsal_crypto.py
 permissions:
   contents: read
 jobs:
@@ -116,7 +118,29 @@ jobs:
                       pass
                   else:
                       raise AssertionError('expired generation accepted')
-              renewal = {'first_sha256':result['candidate_sha256'],'second_sha256':second_report['candidate_sha256'],'same_content':body==second_body,'accepted_sequences':[1,2],'corrupt_update_refused':True,'reopened_sequence':2,'expiry_refused':True,'trust':'ephemeral rehearsal keys only','admitted':False}
+              # Exercise a genuine content delta in isolation without claiming an upstream change.
+              lines = second_body.splitlines(keepends=True)
+              removed = lines[1]
+              added = b'e:pepouz-renewal-control.invalid\n'
+              if added in lines:
+                  raise AssertionError('fixture collision')
+              changed = lines[0] + b''.join(sorted(lines[2:] + [added]))
+              changed_path = root / 'changed-rehearsal.txt'
+              changed_path.write_bytes(changed)
+              subprocess.run(['java','-cp',str(classes),'fr.bloquepub.app.LiveAdvertisingCandidateTest',str(changed_path)],check=True,timeout=10)
+              with closing(recovery.connect(dbpath)) as db:
+                  recovery.retain_family(db,'advertising',pair(3,changed),reviewed(changed),psl,psl_hash,now,2)
+                  try:
+                      recovery.retain_family(db,'advertising',pair(2,second_body),reviewed(second_body),psl,psl_hash,now,3)
+                  except ValueError:
+                      pass
+                  else:
+                      raise AssertionError('rollback accepted')
+                  retained = db.execute("SELECT sequence,body FROM retained WHERE family='advertising'").fetchone()
+                  if retained != (3,changed) or removed in retained[1].splitlines(keepends=True) or added not in retained[1].splitlines(keepends=True):
+                      raise AssertionError('delta retention mismatch')
+                  recovery.recover_family(db,'advertising',reviewed(changed),psl,psl_hash,now,3)
+              renewal = {'synthetic_delta_test':{'sequence':3,'removed':1,'added':1,'rollback_refused':True,'recovered':True,'upstream_change':False},'first_sha256':result['candidate_sha256'],'second_sha256':second_report['candidate_sha256'],'same_content':body==second_body,'accepted_sequences':[1,2],'corrupt_update_refused':True,'reopened_sequence':2,'expiry_refused':True,'trust':'ephemeral rehearsal keys only','admitted':False}
               (folder / 'renewal-review.json').write_text(json.dumps(renewal,indent=2),encoding='utf-8')
               print(json.dumps(renewal,ensure_ascii=True))
           PY
