@@ -17,7 +17,17 @@ def selection_bytes(keys, scoped):
             ''.join(f'{n},{cat}'+(',exact' if scoped else '')+'\n' for n,cat in sorted(keys))).encode()
 
 
-def produce(db, family, selection, validation, development, policy, psl, psl_hash, at, previous=None):
+def operational_gate(decisions, report):
+    """Conservative V1.2 recipe gate; no signing or publication authority."""
+    return (bool(decisions)
+            and all(x.get('operational_status_v12')=='reviewed_source_candidate' for x in decisions)
+            and all(report['gates'][k] is True for k in ('no_conflicts','no_critical_fp','comparison_available','current_positive_labels'))
+            and not any(report['overlap'].values())
+            and report['confusion']['tp']>0 and report['confusion']['tn']>0
+            and report['confusion']['fp']==0)
+
+
+def produce(db, family, selection, validation, development, policy, psl, psl_hash, at, previous=None, *, operational=False):
     """Reassess explicit selection against a consistent private database snapshot."""
     r.stamp(at)
     limit=q.Q.limit_for_family(family)
@@ -42,15 +52,25 @@ def produce(db, family, selection, validation, development, policy, psl, psl_has
     finally: snapshot.close()
     rejected=[{'domain':x['domain'],'category':x['category'],'level':x['level']} for x in decisions if x['level']!='C3']
     report=q.evaluate(family,body,validation,development,policy,psl,psl_hash,at,previous)
-    ready=not rejected and report['quality_candidate'] is True
+    if operational:
+        if family!='advertising' or not scoped:
+            raise ValueError('V1.2 recipe initially supports exact Ads only')
+        rejected=[{'domain':x['domain'],'category':x['category'],'level':x['level']} for x in decisions
+                  if x.get('operational_status_v12')!='reviewed_source_candidate']
+        ready=operational_gate(decisions,report)
+    else:
+        ready=not rejected and report['quality_candidate'] is True
     evidence=(r.canonical(decisions)+'\n').encode(); quality=(r.canonical(report)+'\n').encode()
     manifest=dict(schema='pepouz.filterlab.production.candidate.v1',family=family,as_of=at,domains=len(names),
         body_sha256=r.digest(body),body_bytes=len(body),evidence_sha256=r.digest(evidence),quality_sha256=r.digest(quality),
         selection_sha256=r.digest(selection_bytes(keys,scoped)),
         rejected=rejected,quality_candidate=report['quality_candidate'],candidate_ready=ready,
         admissible=False,approval='not_granted',signature='forbidden',publication='forbidden')
+    if operational:
+        manifest.update(schema='pepouz.filterlab.production.operational-recipe.v12',
+                        operational_recipe_ready=ready,candidate_ready=False)
     files={'manifest.json':(r.canonical(manifest)+'\n').encode(),'evidence.json':evidence,'quality.json':quality}
-    if ready: files['candidate.txt']=body
+    if ready: files['operational-recipe.txt' if operational else 'candidate.txt']=body
     out=io.BytesIO()
     with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_STORED) as z:
         for name,data in sorted(files.items()):
@@ -62,6 +82,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('family',choices=q.LIMITS); p.add_argument('--db',type=Path,required=True); p.add_argument('--output',type=Path,required=True)
     for n in ('selection','validation','development','policy','psl','previous'):
         p.add_argument('--'+n,type=Path,required=n!='previous'); p.add_argument('--'+n+'-sha256',required=n!='previous')
+    p.add_argument('--operational-recipe',action='store_true')
     a=p.parse_args()
     try:
         if not a.db.is_file() or bool(a.previous)!=bool(a.previous_sha256): raise ValueError('missing input')
@@ -73,10 +94,10 @@ def main():
             return d
         data={n:q.checked(getattr(a,n),getattr(a,n+'_sha256'),limit) for n,limit in [('selection',q.Q.MAX_BYTES),('validation',64*1024*1024),('development',64*1024*1024),('policy',65536)]}
         db=sqlite3.connect(a.db.resolve().as_uri()+'?mode=ro',uri=True)
-        try: manifest,bundle=produce(db,a.family,data['selection'],data['validation'],data['development'],json.loads(data['policy'],object_pairs_hook=unique),a.psl,a.psl_sha256,r.now_stamp(),q.checked(a.previous,a.previous_sha256,q.Q.MAX_BYTES) if a.previous else None)
+        try: manifest,bundle=produce(db,a.family,data['selection'],data['validation'],data['development'],json.loads(data['policy'],object_pairs_hook=unique),a.psl,a.psl_sha256,r.now_stamp(),q.checked(a.previous,a.previous_sha256,q.Q.MAX_BYTES) if a.previous else None,operational=a.operational_recipe)
         finally: db.close()
         with a.output.open('xb') as f: f.write(bundle)
     except (ValueError,OSError,TypeError,KeyError,csv.Error,sqlite3.Error,RecursionError): p.exit(2,'Production refused; no approval granted.\n')
-    print(r.canonical(manifest)); return 0 if manifest['candidate_ready'] else 1
+    print(r.canonical(manifest)); return 0 if manifest.get('operational_recipe_ready',manifest['candidate_ready']) else 1
 
 if __name__=='__main__': raise SystemExit(main())
