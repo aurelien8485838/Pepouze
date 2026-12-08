@@ -33,12 +33,28 @@ jobs:
           # Do not redistribute the raw list pending rights review.
           (folder / 'source-review.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
           print(json.dumps(report, ensure_ascii=True))
+          # Use the runner's installed JDK PSL for technical screening only.
+          import os, shutil, tempfile
+          from stage import load
+          java = pathlib.Path(shutil.which('java')).resolve()
+          psl = java.parent.parent / 'lib/security/public_suffix_list.dat'
+          psl_hash = hashlib.sha256(psl.read_bytes()).hexdigest()
+          with tempfile.TemporaryDirectory() as tmp:
+              source = pathlib.Path(tmp) / 'hosts.txt'
+              source.write_bytes(raw)
+              result, body = load('prepare-advertising-candidate').prepare_exact_hosts(source, psl, psl_hash)
+              result['psl_provenance'] = 'runner JDK; measured digest, not independently approved'
+              result['admitted'] = False
+              (folder / 'conversion-review.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+              print(json.dumps(result, ensure_ascii=True))
+              if body is None:
+                  sys.exit(1)
           PY
       - name: Preserve source review
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: j2-adaway-review
-          path: j2-ads-evidence/source-review.json
+          path: j2-ads-evidence/*.json
           if-no-files-found: warn
           retention-days: 30
