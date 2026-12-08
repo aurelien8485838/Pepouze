@@ -2,7 +2,17 @@ package fr.bloquepub.app;
 
 /** Candidate admission policy only. No DNS I/O, no runtime activation. */
 final class H4Admission {
+    // Build-reviewed evidence only. Keep the candidate off until BOTH providers,
+    // policy and Android routing are qualified; no remote or preference override.
+    static final boolean APPROVED_ROUTE = false;
     private H4Admission() {}
+    static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent)
+            throws java.io.IOException {
+        if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;
+        // An approved route must not silently downgrade when exceptions change.
+        if (exceptionsPresent) return q->{throw new java.io.IOException("Exceptions DNS incompatibles");};
+        return Net.protectiveUpstream(evaluateV12(true,false,true,true,true,true));
+    }
     enum Outcome {
         DISABLED_BY_CHOICE, EXCEPTIONS_INCOMPATIBLE, NOT_QUALIFIED,
         NO_QUALIFIED_ROUTE, ELIGIBLE_FOR_REVIEW
