@@ -52,6 +52,23 @@ class Tests(unittest.TestCase):
         for bad in (q,raw[:-1],b'\x01'+raw[1:],raw[:2]+b'\x83\x80'+raw[4:]):
             with self.assertRaises(ValueError): classify(bad,q)
 
+def cert_test_names():
+    # Only the documented NASK demonstration zone, never operational phishing hosts.
+    url='https://hole.cert.pl/domains/v2/domains.txt'
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    with opener.open(url,timeout=10) as response:
+        if response.status!=200: raise ValueError('CERT HTTP status')
+        raw=response.read(32*1024*1024+1)
+    if len(raw)>32*1024*1024: raise ValueError('CERT list too large')
+    suffix='.blocked-site-hole-cert.pl'
+    names=sorted({n for line in raw.decode('utf-8-sig').splitlines()
+        for n in [line.strip().lower().rstrip('.')]
+        if n.endswith(suffix) and len(n)<=253 and all(
+            0<len(label)<=63 and label.isascii() and
+            label[0]!='-' and label[-1]!='-' and
+            all(c.isalnum() or c=='-' for c in label) for label in n.split('.'))})
+    return names[:3],hashlib.sha256(raw).hexdigest()
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--self-test',action='store_true');p.add_argument('--authorize-network',action='store_true');p.add_argument('--output',type=pathlib.Path)
@@ -64,7 +81,16 @@ def main():
     eu_names=(*NAMES,'test.joindns4.eu')
     eu=[request(n,t,'https://protective.joindns4.eu/dns-query') for n in eu_names for t in (1,28)]
     eu_control=[request(n,t,'https://unfiltered.joindns4.eu/dns-query') for n in eu_names for t in (1,28)]
-    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'dns4eu_candidate':eu,'dns4eu_control':eu_control,'dns4eu_qualified':False,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
+    cert={}
+    try:
+        names,digest=cert_test_names()
+        cert={'source_sha256':digest,'names':names,'results':[
+            request(n,t,endpoint) for n in names for t in (1,28)
+            for endpoint in ('https://protective.joindns4.eu/dns-query','https://unfiltered.joindns4.eu/dns-query')],
+            'qualification':'manual_review_required'}
+    except (OSError,ValueError) as exc:
+        cert={'qualification':'not_demonstrated','error':str(exc)[:200]}
+    report={'cert_test':cert,'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'dns4eu_candidate':eu,'dns4eu_control':eu_control,'dns4eu_qualified':False,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
     with a.output.open('x') as out: json.dump(report,out,indent=2)
     print(json.dumps(report,ensure_ascii=True))
     return int(not ok)
