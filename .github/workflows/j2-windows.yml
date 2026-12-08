@@ -61,7 +61,14 @@ jobs:
             Copy-Item -LiteralPath $src -Destination $dst
             Get-FileHash -LiteralPath $src -Algorithm SHA256 | Format-List | Out-String | Add-Content windows-evidence/native-hashes.txt
           }
-          & .\scripts\build-windows.ps1 2>&1 | Tee-Object -FilePath windows-evidence/build.txt
+          # Do not merge native stderr into the PowerShell error stream.
+          # The recipe checks every native exit code itself; transcript retains output.
+          Start-Transcript -Path windows-evidence/build.txt
+          try {
+            & .\scripts\build-windows.ps1
+          } finally {
+            Stop-Transcript
+          }
           $apk = 'app/build/outputs/apk/debug/app-debug.apk'
           if (!(Test-Path -LiteralPath $apk -PathType Leaf)) { throw 'APK absent' }
           (Get-Item -LiteralPath $apk).Length | Set-Content windows-evidence/apk-size.txt -Encoding ASCII
