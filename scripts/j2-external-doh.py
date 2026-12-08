@@ -54,7 +54,7 @@ def query(profile, name):
         obj=json.loads(raw)
         row.update(sha256=hashlib.sha256(raw).hexdigest(),response_utf8=raw.decode('utf-8'),result=classify(obj,name))
     except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc:
-        row.update(result='error',error=type(exc).__name__)
+        row.update(result='error',error=type(exc).__name__, detail=str(exc)[:300])
     row['elapsed_ms']=round((time.monotonic()-start)*1000)
     return row
 
@@ -93,6 +93,8 @@ def main():
         ok=verdict(rows)
         json.dump({'schema':'pepouz.j2.external-doh-smoke.v1','started_utc':started,'endpoints':ENDPOINTS,'results':rows,'smoke_pass':ok,'limitations':'Host-only IPv4 JSON DoH smoke test, not Android TUN, wire DoH, IPv6 or efficacy qualification.'},f,indent=2)
         f.write('\n')
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=True, sort_keys=True))
     print('PASS' if ok else 'NOT QUALIFIED',a.output)
     return 0 if ok else 1
 if __name__=='__main__': raise SystemExit(main())
