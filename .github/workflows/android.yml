@@ -104,7 +104,9 @@ jobs:
             test "$attempt" -lt 3 || exit 1
             sleep "$((attempt * 5))"
           done
-          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018[[:space:]]*
+          test -s "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          grep -F '27.2.12479018' "$ANDROID_HOME/ndk/27.2.12479018/source.properties"
+          test -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
       - name: Cross compile native library
         working-directory: experimental/smoltcp
         env:
