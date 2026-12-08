@@ -75,6 +75,38 @@ public final class DnsProviderQualification {
         if(!Dns.validResponse(q,r,question))throw new IOException("Invalid envelope");
         return r;
     }
+    // Host-only HTTP/2 control. Never added to Android sources.
+    static byte[] exchangeHttp2(String endpoint,byte[] q,Net.Budget budget)throws IOException{
+        if(!QUAD9.equals(endpoint))throw new IOException("Unknown HTTP2 endpoint");
+        budget.check();
+        var client=java.net.http.HttpClient.newBuilder()
+            .version(java.net.http.HttpClient.Version.HTTP_2)
+            .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
+            .connectTimeout(java.time.Duration.ofSeconds(5)).build();
+        var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create(endpoint))
+            .timeout(java.time.Duration.ofSeconds(10))
+            .header("Content-Type","application/dns-message")
+            .header("Accept","application/dns-message")
+            .header("Accept-Encoding","identity")
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(q)).build();
+        try {
+            var response=client.send(request,java.net.http.HttpResponse.BodyHandlers.ofInputStream());
+            try(var stream=response.body()){
+                if(response.statusCode()!=200 || response.version()!=java.net.http.HttpClient.Version.HTTP_2)
+                    throw new IOException("HTTP2 response required");
+                if(!response.headers().firstValue("Content-Type").orElse("").equalsIgnoreCase("application/dns-message"))
+                    throw new IOException("Unexpected MIME");
+                if(!response.headers().firstValue("Content-Encoding").orElse("identity").equalsIgnoreCase("identity"))
+                    throw new IOException("Unexpected encoding");
+                byte[] data=stream.readNBytes(65536);
+                if(data.length>65535)throw new IOException("Oversized response");
+                budget.check();
+                return data;
+            }
+        } catch(InterruptedException ex){
+            Thread.currentThread().interrupt();throw new IOException("Interrupted",ex);
+        }
+    }
     static String errorCategory(Exception e){
         if(e instanceof Net.HttpStatusException){int code=((Net.HttpStatusException)e).status;return code>=100&&code<=599?"ERROR_HTTP_"+code:"ERROR_HTTP_INVALID";}
         return "ERROR_"+e.getClass().getSimpleName();
@@ -91,7 +123,7 @@ public final class DnsProviderQualification {
         }
         for(String endpoint:new String[]{CLEANBROWSING,QUAD9})for(String name:NAMES)for(int type:new int[]{1,28}){
             byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
-            try{byte[] response=probeCandidate(endpoint,q,new Net.Budget(12000),Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
+            try{byte[] response=probeCandidate(endpoint,q,new Net.Budget(12000),endpoint.equals(QUAD9)?DnsProviderQualification::exchangeHttp2:Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
             catch(IOException|RuntimeException e){errors++;status=errorCategory(e);details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
             System.out.println((endpoint.equals(QUAD9)?"QUAD9_CANDIDATE":"CLEANBROWSING_CANDIDATE")+"\tsecondary\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }

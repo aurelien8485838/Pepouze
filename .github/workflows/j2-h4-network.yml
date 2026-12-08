@@ -23,20 +23,20 @@ jobs:
           mkdir -p h4-evidence
           git rev-parse HEAD > h4-evidence/commit.txt
           date -u +%FT%TZ > h4-evidence/start-utc.txt
-          # Independent HTTP/1.1 POST control, fixed public example.com A query.
+          # Independent HTTP/2 POST control, fixed public example.com A query.
           # No redirects, no insecure TLS, no response body or IP in the receipt.
           python3 -c 'import sys; sys.stdout.buffer.write(bytes.fromhex("123401000001000000000000076578616d706c6503636f6d0000010001"))' > "$RUNNER_TEMP/h4-query.bin"
           {
             for endpoint in https://security.cloudflare-dns.com/dns-query https://dns.quad9.net/dns-query; do
               printf 'endpoint=%s\n' "$endpoint"
               rc=0
-              curl --disable --http1.1 --proto '=https' --connect-timeout 5 --max-time 12 --max-filesize 65535 --silent --output /dev/null --write-out 'http=%{http_code} version=%{http_version} tls_verify=%{ssl_verify_result}\n' -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' -H 'Cache-Control: no-cache, no-store' -H 'Accept-Encoding: identity' -A Pepouze --data-binary @"$RUNNER_TEMP/h4-query.bin" "$endpoint" || rc=$?
+              curl --disable --http2 --proto '=https' --connect-timeout 5 --max-time 12 --max-filesize 65535 --silent --output /dev/null --write-out 'http=%{http_code} version=%{http_version} tls_verify=%{ssl_verify_result}\n' -H 'Content-Type: application/dns-message' -H 'Accept: application/dns-message' -H 'Cache-Control: no-cache, no-store' -H 'Accept-Encoding: identity' -A Pepouze --data-binary @"$RUNNER_TEMP/h4-query.bin" "$endpoint" || rc=$?
               printf 'curl_exit=%s\n' "$rc"
             done
           } > h4-evidence/http-control.txt
           rm -f "$RUNNER_TEMP/h4-query.bin"
           cat h4-evidence/http-control.txt
-          printf '%s\n' 'GitHub hosted Linux runner; single network; no admission' > h4-evidence/scope.txt
+          printf '%s\n' 'GitHub hosted Linux runner; single network; Quad9 host-only HTTP/2; no admission' > h4-evidence/scope.txt
           status=0
           timeout 8m bash scripts/probe-dns-providers.sh --consent-public-tests --edns > h4-evidence/probe.tsv || status=$?
           printf '%s\n' "$status" > h4-evidence/probe-exit.txt
