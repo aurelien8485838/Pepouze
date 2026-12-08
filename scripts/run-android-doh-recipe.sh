@@ -82,6 +82,18 @@ if [ "$network_ready" != 1 ]; then
 fi
 # Allow network callbacks to propagate to the installed application.
 sleep 5
-timeout 180s adb shell am instrument -w -r fr.bloquepub.app.experimental.test/fr.bloquepub.app.DohDeviceRecipe | tee evidence/doh.txt
-grep -F 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
-grep -F 'INSTRUMENTATION_CODE: -1' evidence/doh.txt
+# Run in a normal foreground application UID, not instrumentation.
+pkg=fr.bloquepub.app.experimental
+adb shell am force-stop "$pkg"
+adb shell run-as "$pkg" rm -f files/doh-recipe.txt files/doh-recipe.tmp
+adb shell am start -W -n "$pkg/fr.bloquepub.app.DohRecipeActivity"
+for attempt in $(seq 1 90); do
+  if adb shell run-as "$pkg" test -s files/doh-recipe.txt; then
+    adb exec-out run-as "$pkg" cat files/doh-recipe.txt > evidence/doh.txt
+    break
+  fi
+  sleep 2
+done
+test -s evidence/doh.txt
+cat evidence/doh.txt
+grep -Fx 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
