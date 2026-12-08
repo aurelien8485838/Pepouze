@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Secondary provider wire DoH transport smoke; never infer blocking from failure."""
+import argparse, base64, hashlib, json, pathlib, struct, time, urllib.request, unittest
+
+ENDPOINT = 'https://doh.cleanbrowsing.org/doh/security-filter/'
+NAMES = ('example.com','www.iana.org','malware.testcategory.com')
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs): return None
+
+def question(name, qtype):
+    return struct.pack('!HHHHHH',0,0x0100,1,0,0,0)+b''.join(bytes([len(s)])+s.encode('ascii') for s in name.split('.'))+b'\0'+struct.pack('!HH',qtype,1)
+
+def classify(raw,q):
+    if len(raw)<len(q) or len(raw)>65535: raise ValueError('bad length')
+    ident,flags,qd,an,ns,ar=struct.unpack_from('!HHHHHH',raw)
+    if ident!=0 or not flags&0x8000 or flags&0x7800 or flags&0x0200 or qd!=1 or raw[12:len(q)].lower()!=q[12:].lower():
+        raise ValueError('invalid envelope')
+    return {'rcode':flags&15,'answer_count':an,'authority_count':ns,'additional_count':ar,
+            'transport':'response_received','classification':'not_assessed'}
+
+def request(name,qtype):
+    q=question(name,qtype)
+    url=ENDPOINT+'?dns='+base64.urlsafe_b64encode(q).rstrip(b'=').decode('ascii')
+    row={'name':name,'qtype':qtype}
+    started=time.monotonic()
+    try:
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+        req=urllib.request.Request(url,headers={'Accept':'application/dns-message','User-Agent':'Pepouz-J2-probe/1.0'})
+        with opener.open(req,timeout=8) as resp:
+            if resp.status!=200 or resp.headers.get_content_type()!='application/dns-message': raise ValueError('unexpected HTTP envelope')
+            raw=resp.read(65536)
+        row.update(classify(raw,q),sha256=hashlib.sha256(raw).hexdigest(),wire_base64=base64.b64encode(raw).decode('ascii'))
+    except (OSError,ValueError) as exc: row.update(transport='error',detail=str(exc)[:200])
+    row['elapsed_ms']=round((time.monotonic()-started)*1000)
+    return row
+
+class Tests(unittest.TestCase):
+    def test_envelope(self):
+        q=question('example.com',1)
+        raw=q[:2]+b'\x81\x80'+q[4:]
+        self.assertEqual(classify(raw,q)['rcode'],0)
+        for bad in (q,raw[:-1],b'\x01'+raw[1:],raw[:2]+b'\x83\x80'+raw[4:]):
+            with self.assertRaises(ValueError): classify(bad,q)
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--self-test',action='store_true');p.add_argument('--authorize-network',action='store_true');p.add_argument('--output',type=pathlib.Path)
+    a=p.parse_args()
+    if a.self_test: return int(not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(Tests)).wasSuccessful())
+    if not a.authorize_network or not a.output: p.error('explicit network consent and output required')
+    rows=[request(n,t) for n in NAMES for t in (1,28)]
+    ok=all(r['transport']=='response_received' for r in rows)
+    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows}
+    with a.output.open('x') as out: json.dump(report,out,indent=2)
+    print(json.dumps(report,ensure_ascii=True))
+    return int(not ok)
+if __name__=='__main__': raise SystemExit(main())
