@@ -51,7 +51,10 @@ def main():
     rows=[request(n,t) for n in NAMES for t in (1,28)]
     ok=all(r['transport']=='response_received' for r in rows)
     reference=[request(n,t,'https://cloudflare-dns.com/dns-query') for n in NAMES for t in (1,28)]
-    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
+    eu_names=(*NAMES,'test.joindns4.eu')
+    eu=[request(n,t,'https://protective.joindns4.eu/dns-query') for n in eu_names for t in (1,28)]
+    eu_control=[request(n,t,'https://unfiltered.joindns4.eu/dns-query') for n in eu_names for t in (1,28)]
+    report={'endpoint':ENDPOINT,'transport_smoke':ok,'functional_blocking_qualified':False,'rows':rows,'reference':reference,'dns4eu_candidate':eu,'dns4eu_control':eu_control,'dns4eu_qualified':False,'test_domain_documentation':'https://docs.paloaltonetworks.com/dns-security/administration/configure-dns-security/dns-security-test-domains','limitations':'Third-party test names are not guaranteed to be recognized by CleanBrowsing. Negative answers alone are not proof of policy blocking.'}
     with a.output.open('x') as out: json.dump(report,out,indent=2)
     print(json.dumps(report,ensure_ascii=True))
     return int(not ok)
