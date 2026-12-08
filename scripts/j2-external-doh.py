@@ -25,12 +25,33 @@ def classify(obj, name):
     questions = obj.get('Question')
     if not isinstance(questions, list) or len(questions) != 1 or questions[0].get('name','').rstrip('.').lower() != name or questions[0].get('type') != 1:
         return 'inconclusive'
-    values = []
-    for ans in obj.get('Answer', []):
-        if ans.get('type') == 1:
-            if ans.get('name','').rstrip('.').lower() != name:
+    # Accept only a bounded, unambiguous CNAME chain from the exact question.
+    answers = obj.get('Answer', [])
+    if not isinstance(answers, list) or len(answers) > 128:
+        return 'inconclusive'
+    aliases = {}
+    addresses = {}
+    for ans in answers:
+        owner = ans.get('name', '').rstrip('.').lower()
+        if not owner:
+            return 'inconclusive'
+        if ans.get('type') == 5:
+            target = ans['data'].rstrip('.').lower()
+            if not target or (owner in aliases and aliases[owner] != target):
                 return 'inconclusive'
-            values.append(ipaddress.IPv4Address(ans['data']))
+            aliases[owner] = target
+        elif ans.get('type') == 1:
+            addresses.setdefault(owner, []).append(ipaddress.IPv4Address(ans['data']))
+    current = name
+    seen = set()
+    while current in aliases:
+        if current in seen or current in addresses or len(seen) >= 16:
+            return 'inconclusive'
+        seen.add(current)
+        current = aliases[current]
+    if set(aliases) != seen or set(addresses) != {current}:
+        return 'inconclusive'
+    values = addresses[current]
     if not values:
         return 'inconclusive'
     if all(int(v) == 0 for v in values):
@@ -74,6 +95,23 @@ class Tests(unittest.TestCase):
     def test_no_answer(self): self.assertEqual(classify(self.obj(Answer=[]),CASES[0]),'inconclusive')
     def test_private(self): self.assertEqual(classify(self.obj('192.168.1.1'),CASES[0]),'inconclusive')
     def test_wrong_owner(self): self.assertEqual(classify(self.obj(Answer=[{'type':1,'name':'other.example','data':'0.0.0.0'}]),CASES[0]),'inconclusive')
+    def alias_obj(self, records):
+        return self.obj(Answer=records)
+    def test_valid_alias(self):
+        n=CASES[0]
+        self.assertEqual(classify(self.alias_obj([{'name':'alias.example','type':1,'data':'1.1.1.1'},{'name':n,'type':5,'data':'alias.example.'}]),n),'resolved')
+    def test_alias_cycle(self):
+        n=CASES[0]
+        self.assertEqual(classify(self.alias_obj([{'name':n,'type':5,'data':'alias.example'},{'name':'alias.example','type':5,'data':n}]),n),'inconclusive')
+    def test_alias_unrelated_address(self):
+        n=CASES[0]
+        self.assertEqual(classify(self.alias_obj([{'name':n,'type':5,'data':'alias.example'},{'name':'other.example','type':1,'data':'0.0.0.0'}]),n),'inconclusive')
+    def test_alias_conflict(self):
+        n=CASES[0]
+        self.assertEqual(classify(self.alias_obj([{'name':n,'type':5,'data':'alias.example'},{'name':n,'type':5,'data':'other.example'},{'name':'alias.example','type':1,'data':'1.1.1.1'}]),n),'inconclusive')
+    def test_alias_mixed_owner(self):
+        n=CASES[0]
+        self.assertEqual(classify(self.alias_obj([{'name':n,'type':5,'data':'alias.example'},{'name':n,'type':1,'data':'0.0.0.0'},{'name':'alias.example','type':1,'data':'1.1.1.1'}]),n),'inconclusive')
     def test_verdict(self):
         rows=[dict(profile=p,domain=n,result='blocked' if p=='security' and n==CASES[0] else 'resolved') for p in ENDPOINTS for n in CASES]
         self.assertTrue(verdict(rows)); self.assertFalse(verdict(rows[:-1])); rows[0]['result']='error'; self.assertFalse(verdict(rows))
