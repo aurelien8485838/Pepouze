@@ -1,0 +1,51 @@
+name: J2 Maven origin review (unreviewed)
+on:
+  push:
+    branches: [codex/jalon-2-maven]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  origin-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: Maven-checksum-candidate-UNREVIEWED
+          run-id: 47234395941
+          github-token: ${{ github.token }}
+          path: candidate
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: Pepouze-Lint
+          run-id: 48044686377
+          github-token: ${{ github.token }}
+          path: ci82
+      - name: Verify evidence and compare fixed upstream repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p review
+          (cd candidate && sha256sum --strict -c SHA256SUMS.txt)
+          printf '%s\n' '4320d49bcdd9712120f49b4d0560b1a6208626d2113245169f5c9258c9d3ca34  candidate/verification-metadata.candidate.xml' | sha256sum -c -
+          test "$(cat candidate/commit.txt)" = 8602227fd9471d09f5033e1a243b2e3500283bba
+          test "$(cat ci82/security/apk-commit.txt)" = c11199b2a33c2524208a523140a07c2e57e1c565
+          cmp candidate/maven-inventory.first.json candidate/maven-inventory.json
+          cmp candidate/maven-inventory.json ci82/security/maven-inventory.json
+          grep -F 'Dependency verification failed' candidate/negative-test.log
+          grep -F 'gradle-8.13.2.jar' candidate/negative-test.log
+          python3 scripts/test-maven-origins.py
+          python3 scripts/check-maven-checksums.py candidate/verification-metadata.candidate.xml
+          cp candidate/verification-metadata.candidate.xml review/
+          git rev-parse HEAD > review/commit.txt
+          python3 scripts/review-maven-origins.py candidate/verification-metadata.candidate.xml review/origins.json --workers 8
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: J2-Maven-origin-review-UNREVIEWED
+          path: review/
+          if-no-files-found: warn

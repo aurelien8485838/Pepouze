@@ -1,0 +1,3 @@
+# J2 — revue des origines Maven
+
+Archives 15788790942, 16159683469 et 16159903243 téléchargées et SHA-256 conformes aux métadonnées GitHub. CRC valides ; six fichiers du manifeste historique vérifiés. Inventaires Maven historiques et CI82 identiques octet pour octet. 310 composants, 539 artefacts (272 POM, 226 JAR, 41 modules). Test négatif historique AGP confirmé. APK CI82 : 3508568 octets, SHA-256 41a987e29458361ebe6eb43b0e5800a62cb637b9a89f9d39abea5f5bd1e6ff2b, conforme aux deux rapports. Workflow isolé de comparaison HTTPS des octets avec dépôts fixes via outil existant. Résultats à confirmer ; même une correspondance complète ne constitue pas une approbation indépendante de provenance. Aucune métadonnée active ni signature officielle.
