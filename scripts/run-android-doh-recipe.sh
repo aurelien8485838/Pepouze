@@ -4,7 +4,14 @@ mkdir -p evidence
 sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
 test -e /dev/kvm
 sudo chmod 666 /dev/kvm
-echo no | avdmanager create avd --force --name pepouz-recipe --package 'system-images;android-35;google_apis;x86_64'
+# Force both SDK tools to use the same explicit AVD directory.
+export ANDROID_USER_HOME="$RUNNER_TEMP/pepouz-android-user"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+printf 'no\n' | avdmanager create avd --force --name pepouz-recipe --package 'system-images;android-35;google_apis;x86_64' --path "$ANDROID_AVD_HOME/pepouz-recipe.avd"
+test -s "$ANDROID_AVD_HOME/pepouz-recipe.avd/config.ini"
+test -s "$ANDROID_AVD_HOME/pepouz-recipe.ini"
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx pepouz-recipe
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 "$ANDROID_HOME/emulator/emulator" -accel-check
 adb start-server
