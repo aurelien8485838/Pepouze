@@ -100,6 +100,18 @@ final class Net {
     static byte[] resolve(byte[] q)throws IOException{
         return resolveProfile(q,DnsProfile.STANDARD,new Budget(12000),Net::exchangeDns);
     }
+    /** Fixed resolver construction for an admitted protective route. No automatic
+     * downgrade to STANDARD if qualification or exception semantics are missing.
+     * Admission is evaluated before constructing the profile-scoped Resolver. */
+    static Resolver.Upstream protectiveUpstream(H4Admission.Outcome admission) throws IOException {
+        return protectiveUpstream(admission,Net::exchangeDns);
+    }
+    static Resolver.Upstream protectiveUpstream(H4Admission.Outcome admission,DnsExchange exchange) throws IOException {
+        if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW)
+            throw new IOException("Profil de sécurité non qualifié");
+        java.util.Objects.requireNonNull(exchange);
+        return q->resolveProfile(q,DnsProfile.PROTECTIVE_CANDIDATE,new Budget(12000),exchange);
+    }
     /** Testable failover; no per-query parallel transmission, no plaintext fallback.
      * A valid DNS refusal/negative from a protective provider may be a policy decision.
      * Do not try another provider on any valid DNS response in that profile. */
