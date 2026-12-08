@@ -1,0 +1,42 @@
+name: J2 H4 - public demonstration network receipt
+on:
+  push:
+    branches: [codex/jalon-2-h4-reseau]
+permissions:
+  contents: read
+jobs:
+  h4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fixed public demonstrations only
+        run: |
+          set -euo pipefail
+          mkdir -p h4-evidence
+          git rev-parse HEAD > h4-evidence/commit.txt
+          date -u +%FT%TZ > h4-evidence/start-utc.txt
+          printf '%s\n' 'GitHub hosted Linux runner; single network; no admission' > h4-evidence/scope.txt
+          status=0
+          timeout 8m bash scripts/probe-dns-providers.sh --consent-public-tests --edns > h4-evidence/probe.tsv || status=$?
+          printf '%s\n' "$status" > h4-evidence/probe-exit.txt
+          review=0
+          python3 scripts/review-h4-probe.py h4-evidence/probe.tsv > h4-evidence/review.json || review=$?
+          printf '%s\n' "$review" > h4-evidence/review-exit.txt
+          (cd h4-evidence && sha256sum commit.txt start-utc.txt scope.txt probe.tsv probe-exit.txt review.json review-exit.txt > SHA256SUMS.txt)
+          cat h4-evidence/review.json
+          test "$status" -eq 0
+          test "$review" -eq 0
+      - name: Preserve receipt even on failure
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: J2-H4-network-receipt
+          path: h4-evidence/
+          if-no-files-found: error
