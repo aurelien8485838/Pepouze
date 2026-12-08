@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/j2-external-doh.yml
       - scripts/j2-external-doh.py
+      - scripts/j2-secondary-doh.py
 permissions:
   contents: read
 jobs:
@@ -19,11 +20,19 @@ jobs:
         run: python3 scripts/j2-external-doh.py --self-test
       - name: Collect external DNS evidence
         run: timeout 120s python3 scripts/j2-external-doh.py --authorize-network --output j2-external-doh.json
+      - name: Test secondary probe offline
+        if: always()
+        run: python3 scripts/j2-secondary-doh.py --self-test
+      - name: Collect secondary wire DNS evidence
+        if: always()
+        run: timeout 90s python3 scripts/j2-secondary-doh.py --authorize-network --output j2-secondary-doh.json
       - name: Preserve evidence even when qualification fails
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: j2-external-doh-${{ github.sha }}
-          path: j2-external-doh.json
+          path: |
+            j2-external-doh.json
+            j2-secondary-doh.json
           if-no-files-found: warn
           retention-days: 30
