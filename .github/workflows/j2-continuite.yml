@@ -1,0 +1,26 @@
+name: J2 offline continuity rehearsal
+on:
+  push:
+    branches: [codex/jalon-2-continuite]
+permissions:
+  contents: read
+jobs:
+  continuity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir -p continuity-evidence
+          git rev-parse HEAD > continuity-evidence/commit.txt
+          python3 scripts/rehearse-renewal.py > continuity-evidence/report.json
+          cat continuity-evidence/report.json
+          (cd continuity-evidence && sha256sum commit.txt report.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: J2-continuity-rehearsal
+          path: continuity-evidence/
+          if-no-files-found: warn
