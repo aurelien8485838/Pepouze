@@ -324,10 +324,24 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         for forbidden in ('Bundle','Log.','Net.','Clipboard'):
             self.assertNotIn(forbidden,draft)
 
-    def test_hybrid_qualification_is_host_only(self):
+    def test_hybrid_qualification_and_activation_guard(self):
         net=(policy.JAVA/'Net.java').read_text()
         self.assertIn('resolveProfile(q,DnsProfile.STANDARD,new Budget(12000),Net::exchangeDns)',net)
-        self.assertEqual(net.count('PROTECTIVE_CANDIDATE'),1)
+        self.assertEqual(net.count('PROTECTIVE_CANDIDATE'),2)
+        admission=(policy.JAVA/'H4Admission.java').read_text()
+        self.assertIn('static final boolean APPROVED_ROUTE = false;',admission)
+        self.assertIn('if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;',admission)
+        self.assertIn('if (exceptionsPresent) return q->{throw new java.io.IOException',admission)
+        self.assertIn('if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW)',net)
+        vpn=(policy.JAVA/'DnsVpn.java').read_text()
+        self.assertIn('if(!H4Admission.APPROVED_ROUTE)return 0;',vpn)
+        self.assertIn('if(H4Admission.APPROVED_ROUTE && dnsRouteChoice!=requestedDnsRoute())',vpn)
+        self.assertIn('resolver=replacement;dnsRouteChoice=route;',vpn)
+        self.assertIn('if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException',vpn)
+        self.assertIn('if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException',vpn)
+        for p in policy.JAVA.rglob('*.java'):
+            if p.name not in ('Net.java','H4Admission.java'):
+                self.assertNotIn('protectiveUpstream(',p.read_text(),p.name)
         for p in policy.JAVA.rglob('*.java'):
             body=p.read_text()
             self.assertNotIn('DnsProviderQualification',body,p.name)
