@@ -70,6 +70,10 @@ public final class DnsProviderQualification {
         if(!Dns.validResponse(q,r,question))throw new IOException("Invalid envelope");
         return r;
     }
+    static String errorCategory(Exception e){
+        if(e instanceof Net.HttpStatusException){int code=((Net.HttpStatusException)e).status;return code>=100&&code<=599?"ERROR_HTTP_"+code:"ERROR_HTTP_INVALID";}
+        return "ERROR_"+e.getClass().getSimpleName();
+    }
     public static void main(String[] args){
         if(args.length<1||args.length>2||!"--consent-public-tests".equals(args[0])||(args.length==2&&!"--edns".equals(args[1]))){System.err.println("Explicit public-test consent required");System.exit(2);}
         SecureRandom random=new SecureRandom();int errors=0;
@@ -77,13 +81,13 @@ public final class DnsProviderQualification {
         for(Net.DnsProfile profile:Net.DnsProfile.values())for(boolean secondary:new boolean[]{false,true})for(String name:NAMES)for(int type:new int[]{1,28}){
             byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
             try{byte[] response=Net.probeEndpoint(q,profile,secondary);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
-            catch(IOException|RuntimeException e){errors++;status="ERROR_"+e.getClass().getSimpleName();details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
+            catch(IOException|RuntimeException e){errors++;status=errorCategory(e);details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
             System.out.println(profile+"\t"+(secondary?"secondary":"primary")+"\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }
         for(String name:NAMES)for(int type:new int[]{1,28}){
             byte[] q=args.length==2?queryEdns(name,type,random.nextInt(65536)):query(name,type,random.nextInt(65536));long start=System.nanoTime();String status,details;
             try{byte[] response=probeCandidate(q,new Net.Budget(12000),Net::exchangeDns);details=describe(q,response)+"\t"+extended(q,response);status="RESPONSE";}
-            catch(IOException|RuntimeException e){errors++;status="ERROR_"+e.getClass().getSimpleName();details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
+            catch(IOException|RuntimeException e){errors++;status=errorCategory(e);details="-\t-\t-\t-\t-\t-\t-\t-\t-";}
             System.out.println("CLEANBROWSING_CANDIDATE\tsecondary\t"+name+"\t"+type+"\t"+status+"\t"+((System.nanoTime()-start)/1000000)+"\t"+details);
         }
         if(errors!=0)System.exit(1);

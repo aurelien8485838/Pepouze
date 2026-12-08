@@ -147,13 +147,15 @@ final class Net {
             c.setRequestProperty("Cache-Control","no-cache, no-store");c.setRequestMethod("POST");c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/dns-message");c.setRequestProperty("Accept","application/dns-message");c.setFixedLengthStreamingMode(q.length);
             try(OutputStream o=c.getOutputStream()){o.write(q);}
-            budget.check();if(c.getResponseCode()!=200)throw new IOException("DNS HTTPS");budget.check();
-            String mime=c.getContentType();if(mime==null||!mime.split(";",2)[0].trim().equalsIgnoreCase("application/dns-message"))throw new IOException("Type DNS invalide");
+            budget.check();int status=c.getResponseCode();if(status!=200)throw new HttpStatusException(status);budget.check();
+            String mime=c.getContentType();if(mime==null||!mime.split(";",2)[0].trim().equalsIgnoreCase("application/dns-message"))throw new DnsMimeException();
             byte[] r=read(body(c,budget,65535),65535);
-            if(!freshAge(c.getHeaderField("Age")))throw new IOException("Réponse HTTP vieillie non acceptée");
+            if(!freshAge(c.getHeaderField("Age")))throw new DnsAgeException();
             return r;
         }finally{if(c!=null)c.disconnect();}
     }
+    static final class DnsMimeException extends IOException {}
+    static final class DnsAgeException extends IOException {}
     static final class HttpStatusException extends IOException {
         final int status;
         HttpStatusException(int status){super("HTTP "+status);this.status=status;}

@@ -19,6 +19,7 @@ jobs:
       - name: Fixed public demonstrations only
         run: |
           set -euo pipefail
+          python3 scripts/test-review-h4-probe.py
           mkdir -p h4-evidence
           git rev-parse HEAD > h4-evidence/commit.txt
           date -u +%FT%TZ > h4-evidence/start-utc.txt

@@ -39,7 +39,7 @@ def review(path):
                 if any(not c.isascii() or not c.isdecimal() or int(c)>65535 for c in codes):
                     raise ValueError('invalid EDE')
                 data = (full,tc,zero,nonzero)
-            elif status.startswith('ERROR_') and status[6:].isascii() and status[6:].isalpha() and row[6:]==['-']*9:
+            elif (status.startswith('ERROR_') and status[6:].isascii() and status[6:].isalpha() or status=='ERROR_HTTP_INVALID' or (status.startswith('ERROR_HTTP_') and len(status)==14 and status[11:].isascii() and status[11:].isdecimal() and 100<=int(status[11:])<=599)) and row[6:]==['-']*9:
                 data = None
             else:
                 raise ValueError('invalid status')

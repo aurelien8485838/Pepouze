@@ -33,6 +33,12 @@ class ReviewTest(unittest.TestCase):
     def test_error(self):
         self.rows[0][4]='ERROR_IOException'; self.rows[0][6:]=['-']*9
         self.assertEqual(sum(p['responses'] for p in self.run_review()['providers'].values()),29)
+    def test_http_status(self):
+        self.rows[0][4]="ERROR_HTTP_403"; self.rows[0][6:]=["-"]*9
+        self.assertEqual(sum(p["responses"] for p in self.run_review()["providers"].values()),29)
+        for invalid in ("ERROR_HTTP_099","ERROR_HTTP_600","ERROR_HTTP_4030","ERROR_HTTP_abc"):
+            self.rows[0][4]=invalid
+            with self.assertRaises(ValueError): self.run_review()
     def test_bad_rcode(self):
         self.rows[0][12]='3'
         with self.assertRaises(ValueError): self.run_review()
