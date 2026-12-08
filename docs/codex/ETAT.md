@@ -1,3 +1,5 @@
+**J2 — recette externe DNS n°4 (48164544014) réussie sur de8a1e999697aa95f79483698b286d41fcb80698 : 15 tests unitaires, 6/6 requêtes réelles DoH JSON A ; domaine de démonstration malware bloqué par Cloudflare Security (0.0.0.0, EDE 16), résolu par le témoin ; deux domaines légitimes résolus, dont un CNAME. Preuve hôte limitée, pas qualification TUN/AAAA ni efficacité générale. CI Android 104 encore en cours lors du contrôle. Priorité Ads, droits amont et deux cycles réels avec récupération. J2 ouvert.**
+
 **J2 — mandat V1.2 : simplification des portes et du modèle de confiance autorisée par le PO. Voir AVENANT-PO-V1.2.md. Implémentation et preuves opérationnelles encore nécessaires ; J2 ouvert.**
 
 **J2 — CI93 validée (354 tests FL, huit jobs obligatoires), Maven strict isolé réussi, H4 transport partiellement qualifié ; droits, C3, H5 et renouvellement réel ouverts. Voir J2-CHEMIN-CRITIQUE-20261208.md. Aucune publication.**
