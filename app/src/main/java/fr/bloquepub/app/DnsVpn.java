@@ -28,6 +28,18 @@ public final class DnsVpn extends VpnService {
     private ConnectivityManager connectivity; private ConnectivityManager.NetworkCallback callback;
     private volatile Resolver resolver;
     private volatile int dnsRouteChoice;
+    // Publish route and resolver under one monitor; readers never observe a mixed pair.
+    private synchronized void publishResolver(Resolver replacement,int route){
+        resolver=replacement;dnsRouteChoice=route;
+    }
+    private synchronized Resolver currentRouteResolver()throws IOException{
+        Resolver r=resolver;
+        if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        return r;
+    }
+    private synchronized void requireCurrentRoute(Resolver r)throws IOException{
+        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+    }
     private final TunnelRecovery recovery=new TunnelRecovery();
     private long healthySince;
     private final Runnable watchdog=new Runnable(){public void run(){
@@ -41,7 +53,7 @@ public final class DnsVpn extends VpnService {
                 Resolver replacement=new Resolver(H4Admission.tunnelUpstream(route!=0,route==2),
                         SystemClock::elapsedRealtime,()->Rules.current().generation());
                 replacement.diagnostics(diagnostics);
-                resolver=replacement;dnsRouteChoice=route;
+                publishResolver(replacement,route);
             }catch(IOException unavailable){MAIN.postDelayed(this,1000);return;}
         }
         Resolver r=resolver;
@@ -194,10 +206,9 @@ public final class DnsVpn extends VpnService {
             excludedAppsApplied=userExclusion;
             final long token=++generation;final ParcelFileDescriptor fd=tun;
             final int route=requestedDnsRoute();
-            dnsRouteChoice=route;
             final Resolver localResolver=new Resolver(H4Admission.tunnelUpstream(
                     route!=0,route==2),
-                    SystemClock::elapsedRealtime,()->Rules.current().generation());resolver=localResolver;watchNetwork();
+                    SystemClock::elapsedRealtime,()->Rules.current().generation());publishResolver(localResolver,route);watchNetwork();
             workers=new ThreadPoolExecutor(4,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));workers.allowCoreThreadTimeOut(true);
             tcpWorkers=new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));tcpWorkers.allowCoreThreadTimeOut(true);
             final NetworkDiagnostics stats=NetworkDiagnostics.forTunnel(((PepouzeApp)getApplication()).advertisingCounter());diagnostics=stats;localResolver.diagnostics(stats);
@@ -234,10 +245,9 @@ public final class DnsVpn extends VpnService {
     }
     private byte[] resolveDns(byte[] query,Resolver r,NetworkDiagnostics stats,int channel)throws IOException{
         // Use the current resolver, not the one captured when the TUN was created.
-        r=resolver;
-        if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        r=currentRouteResolver();
         byte[] answer=DnsPolicy.resolveCurrent(query,Rules::current,r,stats,channel,SystemClock::elapsedRealtime);
-        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        requireCurrentRoute(r);
         return answer;
     }
     private void send(FileOutputStream out,Packet p,byte[] r,Dns.Question q,long token){
