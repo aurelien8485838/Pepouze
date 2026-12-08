@@ -93,21 +93,29 @@ def download(url, max_bytes=MAX_BYTES, seconds=30):
         conn.close()
 
 
-def collect(db, source_id, destination, psl, psl_hash, *, authorized=False, downloader=None):
-    if authorized is not True:
-        raise ValueError('explicit network authorization required')
+def preflight(db, source_id, at):
+    """Check local eligibility before transport; collect repeats this at use."""
     row = db.execute('SELECT * FROM sources WHERE id=?', (source_id,)).fetchone()
     if row is None or not row['enabled']:
         raise ValueError('source unavailable')
     config = json.loads(row['config']); r.validate(config)
     if r.digest(r.canonical(config).encode()) != row['config_hash']:
         raise ValueError('configuration integrity failure')
-    start = r.now_stamp(); rights = config['rights']
-    if rights['status'] != 'declared_compatible' or not r.stamp(rights['reviewed_at']) <= r.stamp(start) < r.stamp(rights['expires_at']):
+    rights = config['rights']
+    if rights['status'] != 'declared_compatible' or not r.stamp(rights['reviewed_at']) <= r.stamp(at) < r.stamp(rights['expires_at']):
         raise ValueError('rights not eligible')
     latest = db.execute('SELECT MAX(at) FROM events WHERE source_id=?', (source_id,)).fetchone()[0]
-    if latest and r.stamp(latest) > r.stamp(start):
+    if latest and r.stamp(latest) > r.stamp(at):
         raise ValueError('clock rollback')
+    endpoint(config['origin'])
+    return row, config
+
+
+def collect(db, source_id, destination, psl, psl_hash, *, authorized=False, downloader=None):
+    if authorized is not True:
+        raise ValueError('explicit network authorization required')
+    start = r.now_stamp()
+    row, config = preflight(db, source_id, start)
     data = (download if downloader is None else downloader)(config['origin']); end = r.now_stamp()
     if r.stamp(end) < r.stamp(start):
         raise ValueError('clock rollback')

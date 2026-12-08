@@ -23,11 +23,9 @@ def run(cycles, registry, family, at, source_ids, destination, psl, psl_hash,
     def prepare(f, started):
         # Reserve cycle before collection; validate every source before any network call.
         for source in ids:
-            row=registry.execute('SELECT config,config_hash,enabled FROM sources WHERE id=?',(source,)).fetchone()
-            if row is None or not row[2]: raise ValueError('source unavailable')
-            cfg=json.loads(row[0]); r.validate(cfg)
-            if cfg['family'] != f or r.digest(r.canonical(cfg).encode()) != row[1]:
-                raise ValueError('source family or integrity mismatch')
+            _, cfg = batch.c.preflight(registry, source, started)
+            if cfg['family'] != f:
+                raise ValueError('source family mismatch')
         report=batch.run(registry,ids,destination,psl,psl_hash,budget,authorized=True)
         rows=report['results']
         if [x['source_id'] for x in rows] != list(ids) or any(x['state']!='prequalified' or x.get('result',{}).get('observation',{}).get('family')!=f for x in rows):

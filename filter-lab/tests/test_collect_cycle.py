@@ -45,3 +45,27 @@ class CollectCycleTest(unittest.TestCase):
     def test_clock_rollback(self):
         with self.assertRaises(ValueError): self.invoke(clock=lambda:fixtures.COLLECTED)
         self.producer.assert_not_called()
+
+    def test_second_source_unreviewed_prevents_all_transport(self):
+        import copy
+        cfg=copy.deepcopy(self.f.config)
+        cfg['source_id']='second-ads'
+        cfg['rights']['status']='unreviewed'
+        cc.r.register(self.f.db,cfg,self.f.evidence,fixtures.NOW)
+        with self.assertRaisesRegex(ValueError,'rights not eligible'):
+            self.invoke(ids=[self.f.config['source_id'],cfg['source_id']])
+        self.transport.assert_not_called()
+        self.producer.assert_not_called()
+        self.assertEqual(self.budget.attempted,0)
+
+    def test_second_source_invalid_endpoint_prevents_all_transport(self):
+        import copy
+        cfg=copy.deepcopy(self.f.config)
+        cfg['source_id']='second-ads'
+        cfg['origin']='https://example.invalid:8443/fixture'
+        cc.r.register(self.f.db,cfg,self.f.evidence,fixtures.NOW)
+        with self.assertRaisesRegex(ValueError,'unsupported HTTPS endpoint'):
+            self.invoke(ids=[self.f.config['source_id'],cfg['source_id']])
+        self.transport.assert_not_called()
+        self.producer.assert_not_called()
+        self.assertEqual(self.budget.attempted,0)
