@@ -95,6 +95,8 @@ def main():
         f.write('\n')
     for row in rows:
         print(json.dumps(row, ensure_ascii=True, sort_keys=True))
+    for row in rows:
+        print(json.dumps(row, ensure_ascii=True, sort_keys=True))
     print('PASS' if ok else 'NOT QUALIFIED',a.output)
     return 0 if ok else 1
 if __name__=='__main__': raise SystemExit(main())
