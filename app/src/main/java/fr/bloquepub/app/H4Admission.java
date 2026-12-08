@@ -18,4 +18,16 @@ final class H4Admission {
         if (!primaryQualified || !independentBackupQualified) return Outcome.NO_QUALIFIED_ROUTE;
         return Outcome.ELIGIBLE_FOR_REVIEW;
     }
+
+    /** V1.2: a qualified primary may suffice, provided failure cannot silently
+     * bypass security. This is eligibility for review, never runtime activation. */
+    static Outcome evaluateV12(boolean securityEnabled, boolean exceptionsPresent,
+                               boolean policyQualified, boolean primaryQualified,
+                               boolean failClosedRoutingQualified) {
+        if (!securityEnabled) return Outcome.DISABLED_BY_CHOICE;
+        if (exceptionsPresent) return Outcome.EXCEPTIONS_INCOMPATIBLE;
+        if (!policyQualified) return Outcome.NOT_QUALIFIED;
+        if (!primaryQualified || !failClosedRoutingQualified) return Outcome.NO_QUALIFIED_ROUTE;
+        return Outcome.ELIGIBLE_FOR_REVIEW;
+    }
 }
