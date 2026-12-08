@@ -27,10 +27,16 @@ public final class DnsVpn extends VpnService {
     private volatile long generation;
     private ConnectivityManager connectivity; private ConnectivityManager.NetworkCallback callback;
     private volatile Resolver resolver;
+    private volatile int dnsRouteChoice;
     private final TunnelRecovery recovery=new TunnelRecovery();
     private long healthySince;
     private final Runnable watchdog=new Runnable(){public void run(){
         if(stopping||tun==null)return;
+        // Reconstruct only on an effective route change, not on ordinary list refresh.
+        // The packet path also checks the choice before and after resolution.
+        if(H4Admission.APPROVED_ROUTE && dnsRouteChoice!=requestedDnsRoute()){
+            closeTunnel();applyChoice(true);return;
+        }
         Resolver r=resolver;
         // An upstream outage is not a broken TUN. Keep local filtering and bounded retries.
         boolean outage=r!=null&&r.prolongedOutage();
@@ -158,6 +164,11 @@ public final class DnsVpn extends VpnService {
         updateTunnelNotification(message);
     }
     private void updateTunnelNotification(int message){NotificationManager nm=getSystemService(NotificationManager.class);if(nm!=null)try{nm.notify(1,tunnelNotification(message));}catch(SecurityException ignored){}}
+    private int requestedDnsRoute(){
+        if(!H4Admission.APPROVED_ROUTE)return 0;
+        if(!Rules.securityRequested(this))return 0;
+        return Rules.securityExceptionsRequested(this).trim().isEmpty()?1:2;
+    }
     private int startTunnel(boolean retry){
         try{
             Notifications.channels(this);
@@ -175,9 +186,10 @@ public final class DnsVpn extends VpnService {
             appliedAppExclusions=java.util.Collections.unmodifiableSet(applied);
             excludedAppsApplied=userExclusion;
             final long token=++generation;final ParcelFileDescriptor fd=tun;
+            final int route=requestedDnsRoute();
+            dnsRouteChoice=route;
             final Resolver localResolver=new Resolver(H4Admission.tunnelUpstream(
-                    Rules.securityRequested(this),
-                    !Rules.securityExceptionsRequested(this).trim().isEmpty()),
+                    route!=0,route==2),
                     SystemClock::elapsedRealtime,()->Rules.current().generation());resolver=localResolver;watchNetwork();
             workers=new ThreadPoolExecutor(4,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));workers.allowCoreThreadTimeOut(true);
             tcpWorkers=new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));tcpWorkers.allowCoreThreadTimeOut(true);
@@ -214,7 +226,10 @@ public final class DnsVpn extends VpnService {
         }catch(Exception | LinkageError e){/* Recovery and error publication are serialized by tunnelFailed on MAIN. */}finally{if(tcp4!=null)tcp4.close();if(tcp6!=null)tcp6.close();MAIN.post(()->tunnelFailed(token,"Tunnel interrompu"));}
     }
     private byte[] resolveDns(byte[] query,Resolver r,NetworkDiagnostics stats,int channel)throws IOException{
-        return DnsPolicy.resolveCurrent(query,Rules::current,r,stats,channel,SystemClock::elapsedRealtime);
+        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        byte[] answer=DnsPolicy.resolveCurrent(query,Rules::current,r,stats,channel,SystemClock::elapsedRealtime);
+        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        return answer;
     }
     private void send(FileOutputStream out,Packet p,byte[] r,Dns.Question q,long token){
         // Respect the client UDP limit and MTU. TCP is handled locally when available.
