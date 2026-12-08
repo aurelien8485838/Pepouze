@@ -6,6 +6,12 @@ on:
       - codex/jalon-2-recette
     paths:
       - .github/workflows/j2-adaway-evidence.yml
+      - tests/LiveAdvertisingCandidateTest.java
+      - app/src/main/java/fr/bloquepub/app/FilterIndex.java
+      - app/src/main/java/fr/bloquepub/app/ScopedAdvertisingFeed.java
+      - app/src/main/java/fr/bloquepub/app/RuleParser.java
+      - app/src/main/java/fr/bloquepub/app/SecurityDomainFeed.java
+      - scripts/prepare-advertising-candidate.py
 permissions:
   contents: read
 jobs:
@@ -19,7 +25,7 @@ jobs:
       - name: Acquire source for review only
         run: |
           mkdir -p j2-ads-evidence
-          timeout 45s python3 - <<'PY'
+          timeout 90s python3 - <<'PY'
           import sys, pathlib, hashlib, json, datetime
           sys.path.insert(0, 'filter-lab')
           from collect import download
@@ -34,7 +40,7 @@ jobs:
           (folder / 'source-review.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
           print(json.dumps(report, ensure_ascii=True))
           # Use the runner's installed JDK PSL for technical screening only.
-          import os, shutil, tempfile
+          import shutil, tempfile, subprocess
           from stage import load
           java = pathlib.Path(shutil.which('java')).resolve()
           psl = java.parent.parent / 'lib/security/public_suffix_list.dat'
@@ -49,6 +55,16 @@ jobs:
               print(json.dumps(result, ensure_ascii=True))
               if body is None:
                   sys.exit(1)
+              candidate = pathlib.Path(tmp) / 'candidate.txt'
+              candidate.write_bytes(body)
+              classes = pathlib.Path(tmp) / 'classes'
+              classes.mkdir()
+              java_src = pathlib.Path('app/src/main/java/fr/bloquepub/app')
+              sources = [str(java_src / (name + '.java')) for name in ('RuleParser', 'FilterIndex', 'SecurityDomainFeed', 'ScopedAdvertisingFeed')]
+              subprocess.run(['javac', '--release', '17', '-encoding', 'UTF-8', '-d', str(classes), *sources, 'tests/LiveAdvertisingCandidateTest.java'], check=True, timeout=20)
+              completed = subprocess.run(['java', '-cp', str(classes), 'fr.bloquepub.app.LiveAdvertisingCandidateTest', str(candidate)], check=True, timeout=10, capture_output=True, text=True)
+              print(completed.stdout)
+              (folder / 'java-review.json').write_text(json.dumps({'candidate_sha256': result['candidate_sha256'], 'status': 'passed', 'summary': completed.stdout.strip(), 'admitted': False}, indent=2), encoding='utf-8')
           PY
       - name: Preserve source review
         if: always()
