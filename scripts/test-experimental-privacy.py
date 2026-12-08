@@ -336,7 +336,15 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         vpn=(policy.JAVA/'DnsVpn.java').read_text()
         self.assertIn('if(!H4Admission.APPROVED_ROUTE)return 0;',vpn)
         self.assertIn('if(H4Admission.APPROVED_ROUTE && dnsRouteChoice!=requestedDnsRoute())',vpn)
+        self.assertIn('private synchronized void publishResolver(Resolver replacement,int route)',vpn)
         self.assertIn('resolver=replacement;dnsRouteChoice=route;',vpn)
+        self.assertIn('publishResolver(replacement,route);',vpn)
+        self.assertIn('publishResolver(localResolver,route);',vpn)
+        self.assertIn('private synchronized Resolver currentRouteResolver()',vpn)
+        self.assertIn('private synchronized void requireCurrentRoute(Resolver r)',vpn)
+        resolution=vpn.split('private byte[] resolveDns(',1)[1].split('private void send(',1)[0]
+        self.assertLess(resolution.index('r=currentRouteResolver();'),resolution.index('DnsPolicy.resolveCurrent('))
+        self.assertLess(resolution.index('DnsPolicy.resolveCurrent('),resolution.index('requireCurrentRoute(r);'))
         self.assertIn('if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException',vpn)
         self.assertIn('if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException',vpn)
         for p in policy.JAVA.rglob('*.java'):
