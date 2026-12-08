@@ -35,7 +35,14 @@ public final class DnsVpn extends VpnService {
         // Reconstruct only on an effective route change, not on ordinary list refresh.
         // The packet path also checks the choice before and after resolution.
         if(H4Admission.APPROVED_ROUTE && dnsRouteChoice!=requestedDnsRoute()){
-            closeTunnel();applyChoice(true);return;
+            // Swap the resolver without interrupting the TUN or local filters.
+            try{
+                final int route=requestedDnsRoute();
+                Resolver replacement=new Resolver(H4Admission.tunnelUpstream(route!=0,route==2),
+                        SystemClock::elapsedRealtime,()->Rules.current().generation());
+                replacement.diagnostics(diagnostics);
+                resolver=replacement;dnsRouteChoice=route;
+            }catch(IOException unavailable){MAIN.postDelayed(this,1000);return;}
         }
         Resolver r=resolver;
         // An upstream outage is not a broken TUN. Keep local filtering and bounded retries.
@@ -226,7 +233,9 @@ public final class DnsVpn extends VpnService {
         }catch(Exception | LinkageError e){/* Recovery and error publication are serialized by tunnelFailed on MAIN. */}finally{if(tcp4!=null)tcp4.close();if(tcp6!=null)tcp6.close();MAIN.post(()->tunnelFailed(token,"Tunnel interrompu"));}
     }
     private byte[] resolveDns(byte[] query,Resolver r,NetworkDiagnostics stats,int channel)throws IOException{
-        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        // Use the current resolver, not the one captured when the TUN was created.
+        r=resolver;
+        if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
         byte[] answer=DnsPolicy.resolveCurrent(query,Rules::current,r,stats,channel,SystemClock::elapsedRealtime);
         if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
         return answer;
