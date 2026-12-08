@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: bf7bde20db5fb87f8ea3989b455e8c71f5782abd
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
         with:
@@ -40,7 +40,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Path windows-evidence | Out-Null
           $sha = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $sha -ne 'bf7bde20db5fb87f8ea3989b455e8c71f5782abd') { throw 'Candidate SHA mismatch' }
+          if ($LASTEXITCODE -ne 0 -or $sha -ne $env:GITHUB_SHA) { throw 'Recipe SHA mismatch' }
+          $delta = @(git diff --name-only 'bf7bde20db5fb87f8ea3989b455e8c71f5782abd' HEAD)
+          if ($LASTEXITCODE -ne 0 -or @($delta | Where-Object { $_ -notin @('scripts/build-windows.ps1','.github/workflows/j2-windows.yml') }).Count -ne 0) { throw 'Candidate source differs beyond recipe tooling' }
+          'bf7bde20db5fb87f8ea3989b455e8c71f5782abd' | Set-Content windows-evidence/candidate-source.txt -Encoding ASCII
+          $delta | Set-Content windows-evidence/recipe-delta.txt -Encoding ASCII
           $sha | Set-Content windows-evidence/commit.txt -Encoding ASCII
           $PSVersionTable | Out-String | Set-Content windows-evidence/powershell.txt
           $pairs = @{
