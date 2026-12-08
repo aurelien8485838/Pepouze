@@ -60,7 +60,12 @@ jobs:
             cp "native-out/native-${pair%:*}/libbloquepub_tcp_spike.so" "$dst/"
           done
           test -z "${BP_KEYSTORE:-}"
-          gradle -PpepouzExperimental=true --no-daemon --no-configuration-cache --console=plain --dependency-verification strict :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease
+          git rev-parse HEAD > evidence/commit.txt
+          printf '%s\n' 'UNREVIEWED; rehearsal only, no approval or publication' > evidence/STATUS.txt
+          # Keep the actual Gradle exit status and full diagnostic output.
+          # No automatic retry: respect repository rate limits and investigate
+          # transport failures before authorizing a new attempt.
+          gradle -PpepouzExperimental=true --no-daemon --no-configuration-cache --console=plain --dependency-verification strict :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease 2>&1 | tee evidence/gradle-strict.log
           cmp ci84/security/maven-inventory.json app/build/reports/security/maven-inventory.json
           cmp candidate/verification-metadata.candidate.xml gradle/verification-metadata.xml
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -73,6 +78,10 @@ jobs:
           git rev-parse HEAD > evidence/commit.txt
           cp app/build/reports/security/maven-inventory.json evidence/
           printf '%s\n' 'UNREVIEWED; rehearsal only, no approval or publication' > evidence/STATUS.txt
+          release=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 scripts/check-tcp-apk.py "$release"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$release"
+          test "$(stat -c %s "$release")" -lt 5242880
           git diff --exit-code
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
