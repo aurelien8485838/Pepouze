@@ -1,0 +1,73 @@
+name: J2 Windows native recipe
+on:
+  push:
+    branches: [codex/jalon-2-windows]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-recipe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: bf7bde20db5fb87f8ea3989b455e8c71f5782abd
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c
+        with:
+          gradle-version: '8.14.8'
+          cache-disabled: true
+      - uses: android-actions/setup-android@138b5fb1cf087fdb4c5f3c621466fe304d0cf2e3
+      - name: Install pinned Android SDK components
+        shell: pwsh
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;34.0.0' 'build-tools;35.0.0'
+          if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed' }
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48000479974
+          pattern: native-*
+          path: native-out
+      - name: Build debug only with native Windows PowerShell
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path windows-evidence | Out-Null
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sha -ne 'bf7bde20db5fb87f8ea3989b455e8c71f5782abd') { throw 'Candidate SHA mismatch' }
+          $sha | Set-Content windows-evidence/commit.txt -Encoding ASCII
+          $PSVersionTable | Out-String | Set-Content windows-evidence/powershell.txt
+          $pairs = @{
+            'aarch64-linux-android' = 'arm64-v8a'
+            'armv7-linux-androideabi' = 'armeabi-v7a'
+            'i686-linux-android' = 'x86'
+            'x86_64-linux-android' = 'x86_64'
+          }
+          foreach ($target in $pairs.Keys) {
+            $src = "native-out/native-$target/libbloquepub_tcp_spike.so"
+            if (!(Test-Path -LiteralPath $src -PathType Leaf)) { throw "Missing $target" }
+            $dst = "app/src/main/jniLibs/$($pairs[$target])"
+            New-Item -ItemType Directory -Path $dst -Force | Out-Null
+            Copy-Item -LiteralPath $src -Destination $dst
+            Get-FileHash -LiteralPath $src -Algorithm SHA256 | Format-List | Out-String | Add-Content windows-evidence/native-hashes.txt
+          }
+          & .\scripts\build-windows.ps1 2>&1 | Tee-Object -FilePath windows-evidence/build.txt
+          $apk = 'app/build/outputs/apk/debug/app-debug.apk'
+          if (!(Test-Path -LiteralPath $apk -PathType Leaf)) { throw 'APK absent' }
+          (Get-Item -LiteralPath $apk).Length | Set-Content windows-evidence/apk-size.txt -Encoding ASCII
+          (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash | Set-Content windows-evidence/apk-sha256.txt -Encoding ASCII
+      - name: Preserve Windows receipt
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: J2-Windows-receipt
+          path: |
+            windows-evidence/
+            app/build/reports/lint-results*
+          if-no-files-found: warn
