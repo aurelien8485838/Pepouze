@@ -14,7 +14,7 @@ $apksigner = Join-Path $tools 'apksigner.bat'
 foreach ($tool in @($zipalign, $apksigner)) {
   if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw "Outil SDK requis absent : $tool" }
 }
-$python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue
+$python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (!$python) { throw 'Python 3.11+ est requis pour verifier le contenu de l APK.' }
 & $python.Source -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)"
 if ($LASTEXITCODE -ne 0) { throw 'Python 3.11+ est requis.' }
