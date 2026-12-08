@@ -52,6 +52,17 @@ public final class LiveAdvertisingCandidateTest {
             negative++;
         }
         System.out.println("Critical-service smoke controls: "+critical.size()+"/"+critical.size()+" allowed; no representative FPR claim");
+        // Independently selected from provider documentation, not the candidate.
+        // One operator only; smoke coverage, not representative efficacy.
+        List<String> documentedAds=List.of("googleads.g.doubleclick.net",
+                "securepubads.g.doubleclick.net","pagead2.googlesyndication.com","ad.doubleclick.net");
+        int hits=0;
+        for(String name:documentedAds){
+            boolean blocked=index.decision(name)==FilterIndex.Decision.ADVERTISING;
+            if(blocked)hits++;
+            System.out.println("Documented ad host "+name+" blocked="+blocked);
+        }
+        System.out.println("Documented ad smoke coverage: "+hits+"/"+documentedAds.size()+"; one operator; not admission evidence");
         String chosen=expected.stream().sorted().findFirst().orElseThrow();
         if(parsed.index(Set.of(chosen)).decision(chosen)!=FilterIndex.Decision.ALLOW)
             throw new AssertionError("exception ignored");
