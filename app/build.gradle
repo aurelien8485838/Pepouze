@@ -28,7 +28,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField 'boolean', 'VPN_RECIPE_ROUTE', providers.gradleProperty('pepouzVpnRecipe').orNull == 'true' ? 'true' : 'false'
+        }
         release {
+            buildConfigField 'boolean', 'VPN_RECIPE_ROUTE', 'false'
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

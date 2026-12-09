@@ -15,6 +15,17 @@ final class H4Admission {
     static final boolean APPROVED_ROUTE = RELEASE_REVIEWED &&
         POLICY_QUALIFIED && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED && ROUTING_QUALIFIED;
     private H4Admission() {}
+    static boolean routeEnabled(boolean debugRecipe) {
+        return APPROVED_ROUTE || (debugRecipe && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED);
+    }
+    static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent, boolean debugRecipe)
+            throws java.io.IOException {
+        if (!routeEnabled(debugRecipe) || !securityRequested) return Net::resolve;
+        if (exceptionsPresent) return q->{throw new java.io.IOException("Exceptions DNS incompatibles");};
+        if (APPROVED_ROUTE) return tunnelUpstream(securityRequested,exceptionsPresent);
+        // Debug recipe only: bypass pending policy/release gates, not provider qualification.
+        return Net.protectiveUpstream(evaluateV12(true,false,true,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,true));
+    }
     static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent)
             throws java.io.IOException {
         if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;

@@ -46,11 +46,11 @@ public final class DnsVpn extends VpnService {
         if(stopping||tun==null)return;
         // Reconstruct only on an effective route change, not on ordinary list refresh.
         // The packet path also checks the choice before and after resolution.
-        if(H4Admission.APPROVED_ROUTE && dnsRouteChoice!=requestedDnsRoute()){
+        if(H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE) && dnsRouteChoice!=requestedDnsRoute()){
             // Swap the resolver without interrupting the TUN or local filters.
             try{
                 final int route=requestedDnsRoute();
-                Resolver replacement=new Resolver(H4Admission.tunnelUpstream(route!=0,route==2),
+                Resolver replacement=new Resolver(H4Admission.tunnelUpstream(route!=0,route==2,BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE),
                         SystemClock::elapsedRealtime,()->Rules.current().generation());
                 replacement.diagnostics(diagnostics);
                 publishResolver(replacement,route);
@@ -184,7 +184,7 @@ public final class DnsVpn extends VpnService {
     }
     private void updateTunnelNotification(int message){NotificationManager nm=getSystemService(NotificationManager.class);if(nm!=null)try{nm.notify(1,tunnelNotification(message));}catch(SecurityException ignored){}}
     private int requestedDnsRoute(){
-        if(!H4Admission.APPROVED_ROUTE)return 0;
+        if(!H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE))return 0;
         if(!Rules.securityRequested(this))return 0;
         return Rules.securityExceptionsRequested(this).trim().isEmpty()?1:2;
     }
@@ -207,7 +207,7 @@ public final class DnsVpn extends VpnService {
             final long token=++generation;final ParcelFileDescriptor fd=tun;
             final int route=requestedDnsRoute();
             final Resolver localResolver=new Resolver(H4Admission.tunnelUpstream(
-                    route!=0,route==2),
+                    route!=0,route==2,BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE),
                     SystemClock::elapsedRealtime,()->Rules.current().generation());publishResolver(localResolver,route);watchNetwork();
             workers=new ThreadPoolExecutor(4,4,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(32));workers.allowCoreThreadTimeOut(true);
             tcpWorkers=new ThreadPoolExecutor(2,2,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8));tcpWorkers.allowCoreThreadTimeOut(true);
