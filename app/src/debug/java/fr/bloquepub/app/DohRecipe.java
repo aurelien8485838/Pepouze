@@ -150,6 +150,33 @@ final class DohRecipe {
             report.append("PASS real primary policy response; no fallback\n");
         }catch(Exception e){report.append("FAIL policy route ").append(e.getClass().getSimpleName()).append('\n');}
         report.append("Protective routing=").append(routing).append("/4\n");
+        // Check the actual tunnel factory in the explicitly opted-in APK.
+        if(BuildConfig.VPN_RECIPE_ROUTE){
+            int tunnelFactory=0;
+            try{
+                if(!BuildConfig.DEBUG||H4Admission.APPROVED_ROUTE||!H4Admission.routeEnabled(true))
+                    throw new java.io.IOException("invalid recipe admission");
+                byte[] q=query("malware.testcategory.com",1);
+                byte[] answer=H4Admission.tunnelUpstream(true,false,true).resolve(q);
+                if(!substitution(q,answer,new int[]{0,0,0,0}))
+                    throw new java.io.IOException("protective factory not filtering");
+                tunnelFactory++;
+                byte[] control=H4Admission.tunnelUpstream(false,false,true).resolve(q);
+                if(!Dns.validResponse(q,control)||(control[3]&15)!=0||
+                   ((control[6]&255)<<8|(control[7]&255))==0||substitution(q,control,new int[]{0,0,0,0}))
+                    throw new java.io.IOException("standard choice not demonstrated");
+                tunnelFactory++;
+                boolean refused=false;
+                try{H4Admission.tunnelUpstream(true,true,true).resolve(q);}
+                catch(java.io.IOException expected){refused=true;}
+                if(!refused)throw new java.io.IOException("exception bypass");
+                tunnelFactory++;
+            }catch(Exception e){report.append("FAIL tunnel factory ").append(e.getClass().getSimpleName()).append('\n');}
+            report.append("Tunnel factory=").append(tunnelFactory).append("/3\n");
+            if(tunnelFactory!=3)return report.toString();
+            report.append("PEPOUZ_VPN_FACTORY_PASS\n");
+        }
+
         if(primaryBenign==4&&backupBenign==4&&primaryProtection==1&&backupProtection==4&&routing==4)
             report.append("PEPOUZ_DOH_RECIPE_PASS\n");
         return report.toString();
