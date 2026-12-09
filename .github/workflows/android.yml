@@ -204,6 +204,7 @@ jobs:
             gradle --no-daemon --dependency-verification strict --console=plain :app:dependencies --configuration "$cfg" > "app/build/reports/security/$cfg.txt"
           done
           python3 scripts/check-gradle-reports.py app/build/reports/security
+          python3 scripts/generate-j2-recipe-ads.py
           gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest -PpepouzVpnRecipe=true
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
@@ -220,6 +221,11 @@ jobs:
           grep -F 'fr.bloquepub.app.VpnRecipeActivity' app/build/reports/security/debug-manifest.txt
           if grep -E 'DohRecipeActivity|VpnRecipeActivity' app/build/reports/security/release-manifest.txt; then
             echo "::error::Debug-only qualification activity found in release"
+            exit 1
+          fi
+          unzip -Z1 "$apk" | grep -Fx assets/recipe-ads-pin.txt
+          if unzip -Z1 "$release" | grep -E 'assets/(recipe-ads-pin|signed-advertising-)'; then
+            echo "::error::Recipe-only trust in release"
             exit 1
           fi
           python3 scripts/check-tcp-apk.py "$release"

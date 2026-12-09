@@ -140,6 +140,8 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   done
   cat evidence/vpn-packets.txt
   grep -F 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
+  test "$(grep -c 'PASS .* googleads.g.doubleclick.net' evidence/vpn-packets.txt)" -eq 4
+  test "$(grep -c 'PASS .* pepouz-recipe-ads.invalid' evidence/vpn-packets.txt)" -eq 4
   if grep -Fq 'PEPOUZ_VPN_PACKETS_FAIL' evidence/vpn-packets.txt; then exit 1; fi
   # Verify the same OS VPN network remains established across both mode changes.
   vpn_id() {

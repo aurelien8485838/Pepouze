@@ -55,6 +55,7 @@ public final class VpnRecipeActivity extends Activity {
     private void launch(){
         try{
             Rules.setSecurityRequested(this,true);
+            Rules.setAdvertisingRequested(this,true);
             if(!AutoStart.remember(this,true))throw new java.io.IOException("choice persistence");
             startForegroundService(new Intent(this,DnsVpn.class).setAction(DnsVpn.USER_CHOICE));
             status.setText("RECIPE_START_REQUESTED");

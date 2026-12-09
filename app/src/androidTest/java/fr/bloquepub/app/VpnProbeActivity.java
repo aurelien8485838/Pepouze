@@ -22,9 +22,9 @@ public final class VpnProbeActivity extends Activity {
                     throw new IOException("probe shares VPN owner UID");
                 for(String server:new String[]{"10.231.0.2","fd42:4250::2"})
                     for(boolean tcp:new boolean[]{false,true})
-                        for(String name:new String[]{"example.com","malware.testcategory.com"}){
+                        for(String name:new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid"}){
                             byte[] q=query(name),r=exchange(server,tcp,q);
-                            verify(q,r,protectedMode&&name.startsWith("malware."));
+                            verify(q,r,(protectedMode&&name.startsWith("malware."))||name.equals("googleads.g.doubleclick.net")||name.equals("pepouz-recipe-ads.invalid"));
                             Log.i(TAG,"PASS "+server+" "+(tcp?"TCP":"UDP")+" "+name);
                         }
                 Log.i(TAG,"PEPOUZ_VPN_PACKETS_PASS");

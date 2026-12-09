@@ -160,6 +160,15 @@ final class Rules {
         if(SignedFeedBootstrap.configured())return SignedFeedBootstrap.create(
                 new File(c.getFilesDir(),SignedFeedBootstrap.DIRECTORY).toPath(),name->c.getAssets().open(name),
                 System::currentTimeMillis,securityRequested(c),advertisingRequested(c),SignedFeedBootstrap.APPROVED);
+        if(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE){
+            String pin=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),
+                    "recipe-ads-pin.txt",64),java.nio.charset.StandardCharsets.US_ASCII);
+            SignedFeedBootstrap.Profile ads=new SignedFeedBootstrap.Profile("j2-recipe-ads",
+                    "https://recipe.invalid/ads.txt","https://recipe.invalid/ads.manifest",pin);
+            return SignedFeedBootstrap.create(new File(c.getFilesDir(),"j2-recipe-ads").toPath(),
+                    name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c),
+                    new SignedFeedBootstrap.Configuration(null,ads));
+        }
         return ExperimentalFeedBootstrap.create(
                 new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c));
     }
