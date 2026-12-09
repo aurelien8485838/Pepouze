@@ -28,6 +28,28 @@ public final class H4AdmissionTest {
                 checks++;
             }
         }
+        if(H4Admission.APPROVED_ROUTE || H4Admission.routeEnabled(false))
+            throw new AssertionError("Production route must remain locked");
+        checks++;
+        if(!H4Admission.routeEnabled(true))
+            throw new AssertionError("Qualified providers unavailable for debug recipe");
+        checks++;
+        try {
+            Resolver.Upstream blocked=H4Admission.tunnelUpstream(true,true,true);
+            try {
+                blocked.resolve(NetworkTest.query());
+                throw new AssertionError("Incompatible exception silently bypassed");
+            } catch(java.io.IOException expected) {
+                checks++;
+            }
+            if(H4Admission.tunnelUpstream(true,false,true)==null ||
+               H4Admission.tunnelUpstream(false,false,true)==null ||
+               H4Admission.tunnelUpstream(true,false,false)==null)
+                throw new AssertionError("Missing route factory");
+            checks+=3;
+        } catch(java.io.IOException unexpected) {
+            throw new AssertionError("Route construction failed",unexpected);
+        }
         System.out.println("H4 admission candidate : "+checks+" assertions OK");
     }
 }
