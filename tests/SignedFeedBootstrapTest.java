@@ -117,6 +117,22 @@ public final class SignedFeedBootstrapTest {
             Map<String,byte[]> missingSec=new HashMap<>(data);missingSec.remove("signed-security-domains.txt");
             var onlyAds=SignedFeedBootstrap.create(root.resolve("missing-security"),assets(missingSec),now::get,true,true,cfg,transport);
             load(onlyAds,true,true);ok(onlyAds.current().blocked("ads.example")&&!onlyAds.current().blocked("malware.example"));
+            // Ads-only trust configuration: no local Security key, seed or endpoint.
+            var adsAssets=(ExperimentalFeedBootstrap.Assets) name->{
+                ok(name.startsWith("signed-advertising-"));return assets(data).open(name);
+            };
+            var adsOnly=SignedFeedBootstrap.create(root.resolve("ads-only"),adsAssets,now::get,true,true,config(null,a),transport);
+            load(adsOnly,true,true);
+            ok(adsOnly.current().advertisingActive()&&adsOnly.current().manifest==null);
+            ok(adsOnly.current().protection==SecurityRulePublication.Protection.NOT_CONFIGURED);
+            ok(!adsOnly.hasRenewalEndpoint(S)&&adsOnly.hasRenewalEndpoint(A));
+            ok(adsOnly.current().blocked("ads.example")&&!adsOnly.current().blocked("malware.example"));
+            adsOnly.setSecurityEnabled(false);adsOnly.setSecurityEnabled(true);
+            ok(adsOnly.current().advertisingActive()&&adsOnly.current().protection==SecurityRulePublication.Protection.NOT_CONFIGURED);
+            adsOnly.setAdvertisingEnabled(false);ok(!adsOnly.current().blocked("ads.example"));
+            adsOnly.setAdvertisingEnabled(true);ok(adsOnly.current().blocked("ads.example"));
+            reject(()->adsOnly.recoverSecurity());
+            reject(()->adsOnly.replaceBase(Set.of("unsigned.example"),Set.of(),false,()->{}));
             // Corrupt local authenticated state must not be reset by the bundled seed.
             Path stored=dir.resolve("advertising-feed.bin");byte[] original=Files.readAllBytes(stored);byte[] corrupt={1,2,3};Files.write(stored,corrupt);
             var broken=SignedFeedBootstrap.create(dir,assets(data),now::get,true,true,cfg,transport);
@@ -124,7 +140,7 @@ public final class SignedFeedBootstrapTest {
             ok(Arrays.equals(Files.readAllBytes(stored),corrupt));Files.write(stored,original);
             // Config errors never create stores or read seed data, and cannot choose a fallback.
             Path rejected=root.resolve("rejected");
-            for(var bad:new SignedFeedBootstrap.Configuration[]{null,config(null,a),config(s,null),
+            for(var bad:new SignedFeedBootstrap.Configuration[]{null,config(null,null),config(s,null),
                     config(profile("Bad Source",SB,SM,sp),a),config(profile(s.source,SB,SM,"0".repeat(63)),a),
                     config(profile(s.source,"http://feed.example/security.txt",SM,sp),a),
                     config(profile(s.source,SB,SB,sp),a),config(s,profile(a.source,"https://FEED.example:443/security.txt",AM,ap)),

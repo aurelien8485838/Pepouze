@@ -57,11 +57,14 @@ final class RuleRuntime {
             throw new IOException("Incomplete signed advertising configuration");
         if(advertisingManifestEndpoint!=null)SecurityFeedTransport.authorized(advertisingManifestEndpoint,advertisingManifestEndpoint);
         SecurityFeedCoordinator.Trust advertisingTrust=signed?new SecurityFeedCoordinator.Trust(advertisingSource,advertisingEndpoint,advertisingKey,SecurityFeedManifest.Family.ADVERTISING):null;
+        boolean localSecurity=source!=null||endpoint!=null||key!=null||download!=null||manifestEndpoint!=null;
+        if(!localSecurity&&!signed)throw new IOException("No configured signed family");
+        if(localSecurity&&(source==null||endpoint==null||key==null||download==null))throw new IOException("Incomplete local security configuration");
         gate=new SecurityRulePublication(source,endpoint,key,advertisingTrust,clock);
-        if(signed&&((java.security.interfaces.RSAPublicKey)key).getModulus().equals(
+        if(signed&&localSecurity&&((java.security.interfaces.RSAPublicKey)key).getModulus().equals(
                 ((java.security.interfaces.RSAPublicKey)advertisingKey).getModulus()))
             throw new IOException("Independent signing keys required");
-        coordinator=new SecurityFeedCoordinator(directory,source,endpoint,key,Collections.emptySet(),Collections.emptySet(),clock,download);
+        coordinator=localSecurity?new SecurityFeedCoordinator(directory,source,endpoint,key,Collections.emptySet(),Collections.emptySet(),clock,download):null;
         advertisingCoordinator=signed?new SecurityFeedCoordinator(directory,advertisingSource,advertisingEndpoint,advertisingKey,
                 Collections.emptySet(),Collections.emptySet(),clock,advertisingDownload,SecurityFeedManifest.Family.ADVERTISING):null;
     }
@@ -137,6 +140,9 @@ final class RuleRuntime {
             if(!security){
                 tracked.commit();
                 gate.installDisabledBase(inputs);
+            }else if(coordinator==null){
+                tracked.commit();
+                gate.installBase(inputs,SecurityRulePublication.Protection.NOT_CONFIGURED);
             }else {
                 try {coordinator.installProtectedBase(gate,inputs,tracked);}
                 catch(IOException unavailable){
@@ -192,6 +198,7 @@ final class RuleRuntime {
                     previous.allow,previous.securityAllow,previous.downloaded,enabled,record);
             RuleParser.checkInterrupted();
             if(!securityEnabled)gate.installBase(next,SecurityRulePublication.Protection.DISABLED);
+            else if(coordinator==null)gate.installBase(next,SecurityRulePublication.Protection.NOT_CONFIGURED);
             else {
                 try{coordinator.installProtectedBase(gate,next);}
                 catch(IOException unavailable){
@@ -221,7 +228,8 @@ final class RuleRuntime {
         if(enabled==securityEnabled)return;
         replacing=true;
         try {
-            if(enabled)coordinator.publishCurrent(gate,installed);
+            if(enabled&&coordinator==null)gate.markLocalSecurityAbsent(installed);
+            else if(enabled)coordinator.publishCurrent(gate,installed);
             else gate.suspendInstalled(installed);
             securityEnabled=enabled;
         } finally {replacing=false;}

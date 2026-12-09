@@ -91,22 +91,22 @@ final class SignedFeedBootstrap {
             throw new IOException("Signed distribution configuration unavailable");
         Set<String> routes=new HashSet<>();
         Profile s=configuration.security,a=configuration.advertising;
-        validate(s,routes);validate(a,routes);
-        PublicKey sk=key(assets,s,SecurityFeedManifest.Family.SECURITY);
+        if(s!=null)validate(s,routes);validate(a,routes);
+        PublicKey sk=s==null?null:key(assets,s,SecurityFeedManifest.Family.SECURITY);
         PublicKey ak=key(assets,a,SecurityFeedManifest.Family.ADVERTISING);
-        if(((RSAPublicKey)sk).getModulus().equals(((RSAPublicKey)ak).getModulus()))
+        if(sk!=null&&((RSAPublicKey)sk).getModulus().equals(((RSAPublicKey)ak).getModulus()))
             throw new IOException("Independent signing keys required");
         RuleParser.checkInterrupted();
         Files.createDirectories(directory);
         if(!Files.isDirectory(directory,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid signed distribution directory");
-        RuleRuntime runtime=new RuleRuntime(directory,s.source,s.body,sk,clock,
-                (requested,m)->transport.fetch(s.body,requested,m),s.manifest,
+        RuleRuntime runtime=new RuleRuntime(directory,s==null?null:s.source,s==null?null:s.body,sk,clock,
+                s==null?null:(requested,m)->transport.fetch(s.body,requested,m),s==null?null:s.manifest,
                 a.source,a.body,ak,(requested,m)->transport.fetch(a.body,requested,m),a.manifest);
         runtime.initializeSecurityChoice(security);
         runtime.initializeAdvertisingChoice(advertising);
         // Seed independent empty stores from signed APK assets only. An expired or
         // missing seed is unavailable until authenticated renewal; no historical fallback.
-        seed(directory,assets,clock,s,sk,SecurityFeedManifest.Family.SECURITY);
+        if(s!=null)seed(directory,assets,clock,s,sk,SecurityFeedManifest.Family.SECURITY);
         seed(directory,assets,clock,a,ak,SecurityFeedManifest.Family.ADVERTISING);
         return runtime;
     }

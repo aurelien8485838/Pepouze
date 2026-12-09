@@ -122,7 +122,7 @@ final class SecurityRulePublication {
     /** Signed-only advertising is an explicit local configuration, never a feed option. */
     SecurityRulePublication(String source,String endpoint,java.security.PublicKey key,SecurityFeedCoordinator.Trust advertisingTrust,
                             java.util.function.LongSupplier signedClock)throws IOException {
-        this.trust=new SecurityFeedCoordinator.Trust(source,endpoint,key);
+        this.trust=source==null&&endpoint==null&&key==null&&advertisingTrust!=null?null:new SecurityFeedCoordinator.Trust(source,endpoint,key);
         if(advertisingTrust!=null&&advertisingTrust.family!=SecurityFeedManifest.Family.ADVERTISING)
             throw new IOException("Wrong advertising trust family");
         this.advertisingTrust=advertisingTrust;
@@ -134,7 +134,7 @@ final class SecurityRulePublication {
     }
 
     void requireTrust(SecurityFeedCoordinator.Trust candidate) throws IOException {
-        if (!trust.matches(candidate)) throw new IOException("Untrusted security publication");
+        if (trust==null||!trust.matches(candidate)) throw new IOException("Untrusted security publication");
     }
 
     /** Raw snapshot for host diagnostics only; decisions must use current(now). */
@@ -213,6 +213,13 @@ final class SecurityRulePublication {
                     state.advertisingManifest,state.advertisingProtection);
     }
 
+    synchronized void markLocalSecurityAbsent(Inputs inputs)throws IOException {
+        requireInstalled(inputs);
+        if(trust!=null||state.manifest!=null)throw new IOException("Local security trust present");
+        state=new State(state.index,null,Protection.NOT_CONFIGURED,state.loaded,state.downloaded,state.advertisingEnabled,
+                state.advertisingManifest,state.advertisingProtection);
+    }
+
     /** Invalidate pending candidates before an advertising/exception change is prepared.
      * Keep serving the last complete state until its replacement is available. */
     synchronized Generation beginBaseChange() {
@@ -247,7 +254,7 @@ final class SecurityRulePublication {
         RuleParser.checkInterrupted();
         requirePending(inputs.generation);
         if(state.manifest!=null) throw new IOException("Protected baseline requires atomic replacement");
-        if(reason!=Protection.BASE_ONLY&&reason!=Protection.UNAVAILABLE&&reason!=Protection.DISABLED) throw new IOException("Invalid baseline status");
+        if(reason!=Protection.BASE_ONLY&&reason!=Protection.UNAVAILABLE&&reason!=Protection.DISABLED&&!(reason==Protection.NOT_CONFIGURED&&trust==null)) throw new IOException("Invalid baseline status");
         validateAdvertisingCommit(inputs);
         baseline=preparedState(inputs,inputs.baseline,null,reason);
         state=baseline;acceptAdvertising(inputs);lastInstalledGeneration=generation;ready=true;
@@ -368,7 +375,7 @@ final class SecurityRulePublication {
     private void validate(SecurityFeedManifest m, long now) throws IOException {
         if (now < observedTime) throw new IOException("Security clock regressed");
         SecurityFeedManifest.requireFresh(m.expires(),now);
-        if (m.family()!=SecurityFeedManifest.Family.SECURITY||!trust.source.equals(m.source()) || (accepted != null && (m.sequence() < accepted.sequence() ||
+        if (trust==null||m.family()!=SecurityFeedManifest.Family.SECURITY||!trust.source.equals(m.source()) || (accepted != null && (m.sequence() < accepted.sequence() ||
                 (m.sequence() == accepted.sequence() && (m.expires() != accepted.expires() ||
                         m.length() != accepted.length() || !java.security.MessageDigest.isEqual(m.digest(), accepted.digest()))))))
             throw new IOException("Security candidate superseded or wrong source");
