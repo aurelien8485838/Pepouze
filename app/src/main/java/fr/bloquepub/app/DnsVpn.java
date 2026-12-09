@@ -32,13 +32,13 @@ public final class DnsVpn extends VpnService {
     private synchronized void publishResolver(Resolver replacement,int route){
         resolver=replacement;dnsRouteChoice=route;
     }
-    private synchronized Resolver currentRouteResolver()throws IOException{
+    private synchronized Resolver currentRouteResolver(long token)throws IOException{
         Resolver r=resolver;
-        if(r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+        if(generation!=token||stopping||r==null||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
         return r;
     }
-    private synchronized void requireCurrentRoute(Resolver r)throws IOException{
-        if(r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
+    private synchronized void requireCurrentRoute(Resolver r,long token)throws IOException{
+        if(generation!=token||stopping||r!=resolver||dnsRouteChoice!=requestedDnsRoute())throw new IOException("Profil DNS modifié");
     }
     private final TunnelRecovery recovery=new TunnelRecovery();
     private long healthySince;
@@ -215,22 +215,22 @@ public final class DnsVpn extends VpnService {
             final TcpHealth health=new TcpHealth();tcpHealth=health;
             final ThreadPoolExecutor tcpPool=tcpWorkers;
             ThreadPoolExecutor pool=workers;recovering=false;active=true;getSharedPreferences("bp",0).edit().remove("vpn_error").apply();
-            reader=new Thread(()->loop(fd,pool,tcpPool,token,localResolver,stats,health),"bp-tun");reader.start();healthySince=SystemClock.elapsedRealtime();MAIN.removeCallbacks(watchdog);MAIN.postDelayed(watchdog,5000);return START_STICKY;
+            reader=new Thread(()->loop(fd,pool,tcpPool,token,stats,health),"bp-tun");reader.start();healthySince=SystemClock.elapsedRealtime();MAIN.removeCallbacks(watchdog);MAIN.postDelayed(watchdog,5000);return START_STICKY;
         }catch(Exception e){
             String reason=e.getClass().getSimpleName();
             if(retry){recoverTunnel(reason);return recovering?START_STICKY:START_NOT_STICKY;}
             closeTunnel();stopping=true;recovering=false;getSharedPreferences("bp",0).edit().putString("vpn_error",reason).apply();stopSelf();return START_NOT_STICKY;
         }
     }
-    private void loop(ParcelFileDescriptor fd,ThreadPoolExecutor pool,ThreadPoolExecutor tcpPool,long token,Resolver localResolver,NetworkDiagnostics stats,TcpHealth health){
+    private void loop(ParcelFileDescriptor fd,ThreadPoolExecutor pool,ThreadPoolExecutor tcpPool,long token,NetworkDiagnostics stats,TcpHealth health){
         TcpVpnWorker tcp4=null,tcp6=null;
         try{
             Rules.load(this);if(generation!=token)return;FileInputStream in=new FileInputStream(fd.getFileDescriptor());FileOutputStream out=new FileOutputStream(fd.getFileDescriptor());byte[] buf=new byte[Packet.MTU + 1];
             try{
                 TcpVpnWorker.Send output=packet->{synchronized(out){if(generation==token&&health.running())out.write(packet);}};
                 java.util.function.Consumer<Throwable> failure=e->degradeTcp(token,health);
-                tcp4=new TcpVpnWorker(4,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,localResolver,stats,NetworkDiagnostics.TCP4),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,4));
-                tcp6=new TcpVpnWorker(6,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,localResolver,stats,NetworkDiagnostics.TCP6),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,6));
+                tcp4=new TcpVpnWorker(4,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,token,stats,NetworkDiagnostics.TCP4),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,4));
+                tcp6=new TcpVpnWorker(6,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,token,stats,NetworkDiagnostics.TCP6),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,6));
             }catch(RuntimeException|LinkageError e){degradeTcp(token,health);}
             while(generation==token&&!Thread.currentThread().isInterrupted()){
                 int n=in.read(buf);if(n<0)break;if(n>Packet.MTU){stats.invalidPacket(PacketReason.SIZE);continue;}
@@ -238,16 +238,16 @@ public final class DnsVpn extends VpnService {
                 Packet p=Packet.parse(buf,n);if(p==null){stats.invalidPacket(PacketReason.classify(buf,n));continue;}Dns.Question q=Dns.question(p.query);if(q==null){stats.invalidPacket(PacketReason.DNS_INVALID);continue;}
                 final int channel=NetworkDiagnostics.channel(false,p.ipv6?6:4);
                 long queued=SystemClock.elapsedRealtime();
-                Runnable task=()->{if(generation!=token||Thread.currentThread().isInterrupted())return;byte[] r;try{if(SystemClock.elapsedRealtime()-queued>2000){stats.rejected(channel);throw new IOException("Requête expirée");}r=resolveDns(p.query,localResolver,stats,channel);}catch(Exception e){r=Dns.error(p.query,q,2);}send(out,p,r,q,token);};
+                Runnable task=()->{if(generation!=token||Thread.currentThread().isInterrupted())return;byte[] r;try{if(SystemClock.elapsedRealtime()-queued>2000){stats.rejected(channel);throw new IOException("Requête expirée");}r=resolveDns(p.query,token,stats,channel);}catch(Exception e){r=Dns.error(p.query,q,2);}send(out,p,r,q,token);};
                 try{pool.execute(task);}catch(RejectedExecutionException e){stats.rejected(channel);send(out,p,Dns.error(p.query,q,2),q,token);}
             }
         }catch(Exception | LinkageError e){/* Recovery and error publication are serialized by tunnelFailed on MAIN. */}finally{if(tcp4!=null)tcp4.close();if(tcp6!=null)tcp6.close();MAIN.post(()->tunnelFailed(token,"Tunnel interrompu"));}
     }
-    private byte[] resolveDns(byte[] query,Resolver r,NetworkDiagnostics stats,int channel)throws IOException{
-        // Use the current resolver, not the one captured when the TUN was created.
-        r=currentRouteResolver();
+    private byte[] resolveDns(byte[] query,long token,NetworkDiagnostics stats,int channel)throws IOException{
+        // Never allow a worker from a retired TUN to use a replacement tunnel's resolver.
+        Resolver r=currentRouteResolver(token);
         byte[] answer=DnsPolicy.resolveCurrent(query,Rules::current,r,stats,channel,SystemClock::elapsedRealtime);
-        requireCurrentRoute(r);
+        requireCurrentRoute(r,token);
         return answer;
     }
     private void send(FileOutputStream out,Packet p,byte[] r,Dns.Question q,long token){
