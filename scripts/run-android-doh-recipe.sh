@@ -42,8 +42,10 @@ for attempt in $(seq 1 30); do
   for host in security.cloudflare-dns.com doh.cleanbrowsing.org; do
     timeout 6s adb shell ping -c 1 -W 1 "$host" >> evidence/guest-bootstrap.txt 2>&1 || true
   done
-  if grep -Eq '^PING security\.cloudflare-dns\.com \([0-9.]+\)' evidence/guest-bootstrap.txt &&
-     grep -Eq '^PING protective\.joindns4\.eu \([0-9.]+\)' evidence/guest-bootstrap.txt; then
+  # Match the same hostnames used for lookup; no separate stale regex.
+  if awk '$1=="PING" && $2=="security.cloudflare-dns.com" && $3 ~ /^\([0-9.]+\)$/ {a=1}
+          $1=="PING" && $2=="doh.cleanbrowsing.org" && $3 ~ /^\([0-9.]+\)$/ {b=1}
+          END {exit !(a&&b)}' evidence/guest-bootstrap.txt; then
     ready=1
     break
   fi
