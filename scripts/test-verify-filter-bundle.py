@@ -30,6 +30,26 @@ class BundleTest(unittest.TestCase):
         manifest.write_bytes(canonical+sig.hex().encode()+b'\n')
         return (manifest,feed,pub,'synthetic',1,sha(pub),sha(feed))
     def check(self,s,a): return b.verify_bundle(s,a,self.psl,sha(self.psl),100)
+    def test_ads_only(self):
+        a=self.pair('advertising')
+        result=b.verify_ads_only(a,self.psl,sha(self.psl),100)
+        self.assertEqual(set(result),{'advertising'})
+        self.assertEqual(result['advertising']['sequence'],2)
+        self.assertEqual(result['advertising']['der_sha256'],b.key_identity(a[2],a[5])[1])
+    def test_ads_only_rejects_invalid(self):
+        for kind in ('wrong-pin','wrong-review','expired','rollback','wrong-family','overbroad','wrong-psl','tampered'):
+            with self.subTest(kind=kind), self.assertRaises((ValueError,subprocess.CalledProcessError)):
+                a=self.pair('security' if kind=='wrong-family' else 'advertising',
+                            body=b'google.com\n' if kind=='overbroad' else b'bad.example.com\n')
+                now=200 if kind=='expired' else 100
+                if kind=='wrong-pin': a=(*a[:5],'0'*64,a[6])
+                if kind=='wrong-review': a=(*a[:6],'0'*64)
+                if kind=='rollback': a=(*a[:4],2,*a[5:])
+                if kind=='tampered': a[1].write_bytes(b'changed.example.com\n')
+                b.verify_ads_only(a,self.psl,'0'*64 if kind=='wrong-psl' else sha(self.psl),now)
+    def test_ads_only_does_not_allow_standalone_security(self):
+        with self.assertRaises(ValueError):
+            b.verify_family('security',self.pair('security'),None,None,self.psl,sha(self.psl),100)
     def test_valid(self):
         result=self.check(self.pair('security'),self.pair('advertising'))
         self.assertNotEqual(result['security']['der_sha256'],result['advertising']['der_sha256'])
