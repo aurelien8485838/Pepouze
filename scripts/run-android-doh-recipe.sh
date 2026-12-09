@@ -17,7 +17,7 @@ export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 adb start-server
 # Explicit bootstrap DNS for this disposable emulator only; application DoH unchanged.
 getent ahostsv4 security.cloudflare-dns.com > evidence/host-bootstrap.txt
-getent ahostsv4 protective.joindns4.eu >> evidence/host-bootstrap.txt
+getent ahostsv4 doh.cleanbrowsing.org >> evidence/host-bootstrap.txt
 "$ANDROID_HOME/emulator/emulator" -avd pepouz-recipe -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -dns-server 1.1.1.1,8.8.8.8 -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
 emu_pid=$!
 trap 'status=$?; tail -100 evidence/emulator.log || true; adb devices -l || true; adb -s emulator-5554 emu kill || true; kill "$emu_pid" 2>/dev/null || true; exit "$status"' EXIT
@@ -39,7 +39,7 @@ test "$(timeout 5s adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 ready=0
 for attempt in $(seq 1 30); do
   : > evidence/guest-bootstrap.txt
-  for host in security.cloudflare-dns.com protective.joindns4.eu; do
+  for host in security.cloudflare-dns.com doh.cleanbrowsing.org; do
     timeout 6s adb shell ping -c 1 -W 1 "$host" >> evidence/guest-bootstrap.txt 2>&1 || true
   done
   if grep -Eq '^PING security\.cloudflare-dns\.com \([0-9.]+\)' evidence/guest-bootstrap.txt &&

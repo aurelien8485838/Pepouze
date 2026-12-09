@@ -40,23 +40,25 @@ final class DohRecipe {
                   .append(" internet=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))
                   .append(" validated=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)).append('\n');
         }catch(Exception e){report.append("network diagnostic ").append(e.getClass().getSimpleName()).append('\n');}
-        for(String host:new String[]{"security.cloudflare-dns.com","protective.joindns4.eu"}){
+        for(String host:new String[]{"security.cloudflare-dns.com","doh.cleanbrowsing.org"}){
             try{
                 report.append("bootstrap ").append(host).append(" addresses=")
                       .append(java.net.InetAddress.getAllByName(host).length).append('\n');
             }catch(Exception e){report.append("bootstrap failed ").append(host).append(' ').append(e.getClass().getSimpleName()).append('\n');}
         }
-        int passed=0;
+        int primaryBenign=0, backupBenign=0, primaryProtection=0, backupProtection=0;
         for(boolean secondary:new boolean[]{false,true}){
             for(String name:new String[]{"example.com","www.iana.org"}){
                 for(int type:new int[]{1,28}){
                     long start=android.os.SystemClock.elapsedRealtime();
                     try{
                         byte[] q=query(name,type);
-                        byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary);
-                        if((r[3]&15)!=0||((r[6]&255)<<8|(r[7]&255))==0)
+                        byte[] answer=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary);
+                        byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                        if((answer[3]&15)!=0||((answer[6]&255)<<8|(answer[7]&255))==0||
+                           (control[3]&15)!=0||((control[6]&255)<<8|(control[7]&255))==0)
                             throw new java.io.IOException("no positive answer");
-                        passed++;
+                        if(secondary)backupBenign++;else primaryBenign++;
                         report.append("PASS");
                     }catch(Exception e){report.append("FAIL ").append(e.getClass().getSimpleName());}
                     report.append(" secondary=").append(secondary).append(" name=").append(name)
@@ -65,72 +67,35 @@ final class DohRecipe {
                 }
             }
         }
-        // Public harmless provider/CERT demonstrations, never live malicious URLs.
-        String[] names={"malware.testcategory.com","sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"};
-        for(int i=0;i<names.length;i++){
-            boolean secondary=i!=0;
-            try{
-                byte[] q=query(names[i],1);
-                byte[] r=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,secondary);
-                int[] expected=secondary?new int[]{51,15,69,11}:new int[]{0,0,0,0};
-                // Independently query a nonprotective control, without visiting the domain.
-                byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
-                if(!substitution(q,r,expected)||(control[3]&15)!=0||
-                   ((control[6]&255)<<8|(control[7]&255))==0||substitution(q,control,expected))
-                    throw new java.io.IOException("substitution not demonstrated");
-                passed++;report.append("PASS");
-            }catch(Exception e){report.append("INCONCLUSIVE ").append(e.getClass().getSimpleName());}
-            report.append(" protection secondary=").append(secondary).append(" name=").append(names[i]).append('\n');
-        }
-        // Alternative candidate, isolated from runtime routing and from the
-        // existing acceptance marker. No fallback or automatic admission.
-        final String alternative="https://doh.cleanbrowsing.org/doh/security-filter/";
-        for(String name:new String[]{"example.com","www.iana.org","malware.testcategory.com","sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"}){
+        try{
+            byte[] q=query("malware.testcategory.com",1);
+            byte[] answer=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,false);
+            byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+            if(!substitution(q,answer,new int[]{0,0,0,0})||(control[3]&15)!=0||
+               ((control[6]&255)<<8|(control[7]&255))==0||substitution(q,control,new int[]{0,0,0,0}))
+                throw new java.io.IOException("substitution not demonstrated");
+            primaryProtection++;
+            report.append("PASS Cloudflare protection\n");
+        }catch(Exception e){report.append("INCONCLUSIVE Cloudflare protection ").append(e.getClass().getSimpleName()).append('\n');}
+        for(String name:new String[]{"sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"}){
             for(int type:new int[]{1,28}){
-                long begin=android.os.SystemClock.elapsedRealtime();
-                report.append("alternative CleanBrowsing name=").append(name).append(" type=").append(type);
                 try{
                     byte[] q=query(name,type);
-                    byte[] r=Net.exchangeDns(alternative,q,new Net.Budget(12000));
-                    if(!Dns.validResponse(q,r))throw new java.io.IOException("invalid DNS response");
-                    report.append(" rcode=").append(r[3]&15).append(" answers=").append(((r[6]&255)<<8)|(r[7]&255));
-                    // Report exact demonstration evidence only; a negative answer
-                    // without an independent control is not proof of filtering.
-                    if(type==1)report.append(" zero_address=").append(substitution(q,r,new int[]{0,0,0,0}));
-                }catch(Exception e){report.append(" error=").append(e.getClass().getSimpleName());}
-                report.append(" ms=").append(android.os.SystemClock.elapsedRealtime()-begin).append('\n');
-            }
-        }
-        // Differential qualification of the alternative, independently of
-        // the DNS4EU gate. NXDOMAIN alone is not evidence of protection.
-        int alternativeBenign=0, alternativeProtection=0;
-        for(String name:new String[]{"example.com","www.iana.org","sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"}){
-            boolean benign=name.equals("example.com")||name.equals("www.iana.org");
-            for(int type:new int[]{1,28}){
-                report.append("CleanBrowsing differential name=").append(name).append(" type=").append(type);
-                try{
-                    byte[] q=query(name,type);
-                    byte[] r=Net.exchangeDns(alternative,q,new Net.Budget(12000));
+                    byte[] answer=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CANDIDATE,true);
                     byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
-                    if(!Dns.validResponse(q,r)||!Dns.validResponse(q,control))
-                        throw new java.io.IOException("invalid response");
-                    int answers=((r[6]&255)<<8)|(r[7]&255);
-                    int controlAnswers=((control[6]&255)<<8)|(control[7]&255);
-                    boolean positiveControl=(control[3]&15)==0&&controlAnswers>0;
-                    boolean ok=positiveControl&&(benign?((r[3]&15)==0&&answers>0):((r[3]&15)==3&&answers==0));
-                    if(ok){if(benign)alternativeBenign++;else alternativeProtection++;}
-                    report.append(" ").append(ok?"PASS":"INCONCLUSIVE")
-                        .append(" rcode=").append(r[3]&15).append(" answers=").append(answers)
-                        .append(" control_rcode=").append(control[3]&15).append(" control_answers=").append(controlAnswers);
-                }catch(Exception e){report.append(" INCONCLUSIVE ").append(e.getClass().getSimpleName());}
-                report.append('\n');
+                    if((answer[3]&15)!=3||answer[6]!=0||answer[7]!=0||
+                       (control[3]&15)!=0||((control[6]&255)<<8|(control[7]&255))==0)
+                        throw new java.io.IOException("differential not demonstrated");
+                    backupProtection++;
+                    report.append("PASS");
+                }catch(Exception e){report.append("INCONCLUSIVE ").append(e.getClass().getSimpleName());}
+                report.append(" CleanBrowsing protection name=").append(name).append(" type=").append(type).append('\n');
             }
         }
-        report.append("CleanBrowsing differential benign=").append(alternativeBenign)
-            .append("/4 protection=").append(alternativeProtection).append("/4\n");
-        if(alternativeBenign==4&&alternativeProtection==4)
-            report.append("PEPOUZ_CLEANBROWSING_DIFFERENTIAL_PASS\n");
-        if(passed==11)report.append("PEPOUZ_DOH_RECIPE_PASS\n");
+        report.append("Cloudflare benign=").append(primaryBenign).append("/4 protection=").append(primaryProtection).append("/1\n");
+        report.append("CleanBrowsing benign=").append(backupBenign).append("/4 protection=").append(backupProtection).append("/4\n");
+        if(primaryBenign==4&&backupBenign==4&&primaryProtection==1&&backupProtection==4)
+            report.append("PEPOUZ_DOH_RECIPE_PASS\n");
         return report.toString();
     }
 }

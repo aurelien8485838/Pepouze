@@ -22,7 +22,7 @@ public final class DnsProfileTest {
             result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);if(calls.size()==1)throw new SocketTimeoutException();return good;});
             ok(result==good);ok(calls.size()==2);ok(calls.get(0).equals(primary));String secondary=calls.get(1);ok(!primary.equals(secondary));
             if(profile==Net.DnsProfile.STANDARD){ok(primary.equals("https://cloudflare-dns.com/dns-query"));ok(secondary.equals("https://dns.google/dns-query"));}
-            else{ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://protective.joindns4.eu/dns-query"));}
+            else{ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://doh.cleanbrowsing.org/doh/security-filter/"));}
             for(int code:new int[]{0,2,3,5}){
                 calls.clear();byte[] negative=Dns.error(q,Dns.question(q),code);
                 result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);return negative;});
@@ -63,13 +63,13 @@ public final class DnsProfileTest {
         H4Admission.Outcome admitted=H4Admission.evaluateV12(true,false,true,true,true,true);
         Resolver.Upstream protectedUpstream=Net.protectiveUpstream(admitted,protectedExchange);
         ok(Dns.validResponse(q,protectedUpstream.resolve(q),Dns.question(q)));
-        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://protective.joindns4.eu/dns-query")));
+        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/")));
         protectedCalls.clear();
         Resolver.Upstream unavailable=Net.protectiveUpstream(admitted,(url,query,b)->{
             protectedCalls.add(url);throw new IOException("offline");
         });
         fail(IOException.class,()->unavailable.resolve(q));
-        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://protective.joindns4.eu/dns-query")));
+        ok(protectedCalls.equals(Arrays.asList("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/")));
         protectedCalls.clear();
         byte[] policyRefusal=Dns.error(q,Dns.question(q),5);
         Resolver.Upstream refusalRoute=Net.protectiveUpstream(admitted,(url,query,b)->{
