@@ -101,6 +101,35 @@ final class DohRecipe {
                 report.append(" ms=").append(android.os.SystemClock.elapsedRealtime()-begin).append('\n');
             }
         }
+        // Differential qualification of the alternative, independently of
+        // the DNS4EU gate. NXDOMAIN alone is not evidence of protection.
+        int alternativeBenign=0, alternativeProtection=0;
+        for(String name:new String[]{"example.com","www.iana.org","sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"}){
+            boolean benign=name.equals("example.com")||name.equals("www.iana.org");
+            for(int type:new int[]{1,28}){
+                report.append("CleanBrowsing differential name=").append(name).append(" type=").append(type);
+                try{
+                    byte[] q=query(name,type);
+                    byte[] r=Net.exchangeDns(alternative,q,new Net.Budget(12000));
+                    byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                    if(!Dns.validResponse(q,r)||!Dns.validResponse(q,control))
+                        throw new java.io.IOException("invalid response");
+                    int answers=((r[6]&255)<<8)|(r[7]&255);
+                    int controlAnswers=((control[6]&255)<<8)|(control[7]&255);
+                    boolean positiveControl=(control[3]&15)==0&&controlAnswers>0;
+                    boolean ok=positiveControl&&(benign?((r[3]&15)==0&&answers>0):((r[3]&15)==3&&answers==0));
+                    if(ok){if(benign)alternativeBenign++;else alternativeProtection++;}
+                    report.append(" ").append(ok?"PASS":"INCONCLUSIVE")
+                        .append(" rcode=").append(r[3]&15).append(" answers=").append(answers)
+                        .append(" control_rcode=").append(control[3]&15).append(" control_answers=").append(controlAnswers);
+                }catch(Exception e){report.append(" INCONCLUSIVE ").append(e.getClass().getSimpleName());}
+                report.append('\n');
+            }
+        }
+        report.append("CleanBrowsing differential benign=").append(alternativeBenign)
+            .append("/4 protection=").append(alternativeProtection).append("/4\n");
+        if(alternativeBenign==4&&alternativeProtection==4)
+            report.append("PEPOUZ_CLEANBROWSING_DIFFERENTIAL_PASS\n");
         if(passed==11)report.append("PEPOUZ_DOH_RECIPE_PASS\n");
         return report.toString();
     }
