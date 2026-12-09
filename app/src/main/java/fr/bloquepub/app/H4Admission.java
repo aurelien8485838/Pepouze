@@ -10,7 +10,10 @@ final class H4Admission {
     // only; policy, integrated VPN routing and release review remain separate.
     private static final boolean PRIMARY_ANDROID_QUALIFIED = true;
     private static final boolean BACKUP_ANDROID_QUALIFIED = true;
-    private static final boolean ROUTING_QUALIFIED = false;
+    // CI183 (48308621355, 629e316f): 44/44, real TUN UDP/TCP v4/v6,
+    // protected/standard/protected transitions and lifecycle; injected failover
+    // tested separately at resolver level. Physical qualification remains J3.
+    private static final boolean ROUTING_QUALIFIED = true;
     private static final boolean RELEASE_REVIEWED = false;
     static final boolean APPROVED_ROUTE = RELEASE_REVIEWED &&
         POLICY_QUALIFIED && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED && ROUTING_QUALIFIED;
