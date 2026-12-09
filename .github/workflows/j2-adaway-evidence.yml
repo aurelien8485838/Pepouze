@@ -122,6 +122,20 @@ jobs:
               (folder / 'renewal-attribution-review.json').write_text(json.dumps(second_provenance,indent=2),encoding='utf-8')
               if second_notice != notice:
                   raise ValueError('attribution changed between acquisitions; review required')
+              # Validate the actual second acquisition, not just the first
+              # acquisition and a synthetic renewal. Keep source bytes private.
+              second_candidate = root / 'second-candidate.txt'
+              second_candidate.write_bytes(second_body)
+              second_test = subprocess.run(
+                  ['java','-cp',str(classes),'fr.bloquepub.app.LiveAdvertisingCandidateTest',str(second_candidate)],
+                  check=True,timeout=10,capture_output=True,text=True)
+              print('Second actual acquisition:')
+              print(second_test.stdout)
+              (folder / 'renewal-java-review.json').write_text(json.dumps({
+                  'candidate_sha256':second_report['candidate_sha256'],
+                  'source_sha256':hashlib.sha256(second_raw).hexdigest(),
+                  'status':'passed','summary':second_test.stdout.strip(),
+                  'admitted':False},indent=2),encoding='utf-8')
               keys, policy = {}, {}
               for family in recovery.FAMILIES:
                   key = root / (family + '.key')
