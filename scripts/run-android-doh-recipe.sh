@@ -153,6 +153,9 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   if grep -Fq '10.231.0.1' evidence/vpn-stopped-interfaces.txt; then
     adb shell dumpsys activity services "$pkg" > evidence/vpn-stop-services.txt
     adb shell dumpsys connectivity > evidence/vpn-stop-connectivity.txt
+    cat evidence/vpn-stop-services.txt
+    grep -E 'VPN CONNECTED|10.231.0.2|VPN:fr.bloquepub' evidence/vpn-stop-connectivity.txt || true
+    cat evidence/vpn-stopped-interfaces.txt
     echo "::error::VPN interface remains after stop"; exit 1
   fi
   echo PEPOUZ_VPN_LIFECYCLE_PASS | tee evidence/vpn-lifecycle.txt
