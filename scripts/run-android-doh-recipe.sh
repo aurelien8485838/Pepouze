@@ -63,7 +63,7 @@ testapk=$(find recipe -name app-debug-androidTest.apk -type f)
 test -n "$app" && test -n "$testapk"
 (cd "$(dirname "$app")" && sha256sum -c Pepouze-test.apk.sha256)
 adb install "$app"
-adb install "$testapk"
+adb install -t "$testapk"
 # A freshly booted guest can resolve from shell before ConnectivityService
 # assigns a default network to ordinary application UIDs.
 adb shell svc wifi enable
@@ -105,7 +105,7 @@ if grep -Fxq 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt; then
   adb shell am start -W -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
   for attempt in $(seq 1 30); do
     adb shell uiautomator dump /sdcard/pepouz-consent.xml >/dev/null 2>&1 || true
-    adb exec-out cat /sdcard/pepouz-consent.xml > evidence/vpn-consent.xml
+    adb exec-out cat /sdcard/pepouz-consent.xml > evidence/vpn-consent.xml || true
     coords=$(python3 -c 'import sys,re,xml.etree.ElementTree as E
 try:
  for n in E.parse(sys.argv[1]).iter("node"):
@@ -130,8 +130,7 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   grep -F '10.231.0.2' evidence/vpn-connectivity.txt
   adb shell ip addr > evidence/vpn-interfaces.txt
   grep -F '10.231.0.1' evidence/vpn-interfaces.txt
-  # Shell UID is outside the excluded application. Send raw DNS to the TUN
-  # virtual servers; validate transaction ID, response and actual answer.
+  # Independent test APK UID, not instrumentation or shell: real DNS sockets.
   adb logcat -c
   adb shell am start -W -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
   for attempt in $(seq 1 90); do
