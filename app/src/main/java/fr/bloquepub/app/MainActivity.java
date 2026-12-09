@@ -310,11 +310,11 @@ public final class MainActivity extends SecurityDiagnosticActivity {
                     if(!AutoStart.pause(this)){
                         getSharedPreferences("bp",0).edit().putString("vpn_error","Choix de protection non enregistré").apply();
                         Toast.makeText(this,R.string.ui_boot_choice_failed,Toast.LENGTH_LONG).show();
-                        stopService(new Intent(this,DnsVpn.class));
+                        DnsVpn.stopNow(this);
                     }else if(!deliverChoice()){
                         getSharedPreferences("bp",0).edit().putString("vpn_error","Reprise automatique indisponible").apply();
                         Toast.makeText(this,R.string.ui_vpn_start_failed,Toast.LENGTH_LONG).show();
-                        stopService(new Intent(this,DnsVpn.class));
+                        DnsVpn.stopNow(this);
                     }
                     refreshSoon();
                 }).show();
@@ -343,7 +343,7 @@ public final class MainActivity extends SecurityDiagnosticActivity {
                 if(!resumed||selectedTab!=MainTab.SETTINGS||!advancedSettings.isExpanded()||isFinishing()||isDestroyed())return;
                 if(DnsVpn.lockdownNow()){Toast.makeText(this,R.string.ui_pause_lockdown,Toast.LENGTH_LONG).show();return;}
                 boolean saved=AutoStart.remember(this,false);
-                stopService(new Intent(this,DnsVpn.class));
+                DnsVpn.stopNow(this);
                 SharedPreferences.Editor error=getSharedPreferences("bp",0).edit();
                 if(saved)error.remove("vpn_error").apply();
                 else{error.putString("vpn_error","Choix de protection non enregistré").apply();Toast.makeText(this,R.string.ui_boot_choice_failed,Toast.LENGTH_LONG).show();}

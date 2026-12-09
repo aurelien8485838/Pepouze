@@ -26,7 +26,7 @@ public final class VpnRecipeActivity extends Activity {
         }
         if("stop".equals(intent.getAction())){
             if(!AutoStart.remember(this,false)){status.setText("RECIPE_STOP_FAILED");return;}
-            boolean delivered=stopService(new Intent(this,DnsVpn.class));
+            boolean delivered=DnsVpn.stopNow(this);
             android.util.Log.i("PepouzVpnLifecycle","STOP_REQUEST delivered="+delivered);
             status.setText("RECIPE_STOP_REQUESTED");
             finish();return;

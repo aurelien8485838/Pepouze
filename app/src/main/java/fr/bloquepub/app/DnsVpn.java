@@ -16,6 +16,23 @@ public final class DnsVpn extends VpnService {
     // Queried only on a user command, never by the packet path or periodic watchdog.
     private static volatile java.lang.ref.WeakReference<DnsVpn> instance=new java.lang.ref.WeakReference<>(null);
     @Override public void onCreate(){super.onCreate();instance=new java.lang.ref.WeakReference<>(this);}
+    /** Close the TUN before requesting service destruction: Android binds to an
+     * established VPN, so stopService alone cannot release that binding. */
+    static boolean stopNow(Context context){
+        if(Looper.myLooper()!=Looper.getMainLooper())throw new IllegalStateException("main thread required");
+        DnsVpn service=instance.get();
+        if(service!=null&&!service.destroyed){
+            service.stopping=true;
+            service.recovering=false;
+            service.cancelPauseWakeup();
+            MAIN.removeCallbacks(service.resumePause);
+            MAIN.removeCallbacks(service.recover);
+            service.unwatchNetwork();
+            service.closeTunnel();
+            service.stopForeground(true);
+        }
+        return context.stopService(new Intent(context,DnsVpn.class));
+    }
     static boolean lockdownNow(){DnsVpn service=instance.get();return service!=null&&!service.destroyed&&service.systemLockdown();}
     // Observed user exclusions on the established tunnel, not pending preferences.
     static volatile boolean excludedAppsApplied=false;
