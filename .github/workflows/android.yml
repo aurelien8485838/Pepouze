@@ -204,7 +204,7 @@ jobs:
             gradle --no-daemon --dependency-verification strict --console=plain :app:dependencies --configuration "$cfg" > "app/build/reports/security/$cfg.txt"
           done
           python3 scripts/check-gradle-reports.py app/build/reports/security
-          gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest
+          gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest -PpepouzVpnRecipe=true
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee app/build/reports/security/apk-alignment.txt
@@ -267,6 +267,8 @@ jobs:
           path: recipe
       - name: Run real Android TLS and binary POST recipe
         run: bash scripts/run-android-doh-recipe.sh
+      - name: Require opt-in VPN factory qualification
+        run: grep -Fx 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
