@@ -142,12 +142,17 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   grep -F 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
   if grep -Fq 'PEPOUZ_VPN_PACKETS_FAIL' evidence/vpn-packets.txt; then exit 1; fi
   adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  adb logcat -d -s PepouzVpnLifecycle:I > evidence/vpn-stop-request.txt
+  cat evidence/vpn-stop-request.txt
+  grep -F 'STOP_REQUEST delivered=true' evidence/vpn-stop-request.txt
   for attempt in $(seq 1 30); do
     adb shell ip addr > evidence/vpn-stopped-interfaces.txt
     if ! grep -Fq '10.231.0.1' evidence/vpn-stopped-interfaces.txt; then break; fi
     sleep 2
   done
   if grep -Fq '10.231.0.1' evidence/vpn-stopped-interfaces.txt; then
+    adb shell dumpsys activity services "$pkg" > evidence/vpn-stop-services.txt
+    adb shell dumpsys connectivity > evidence/vpn-stop-connectivity.txt
     echo "::error::VPN interface remains after stop"; exit 1
   fi
   echo PEPOUZ_VPN_LIFECYCLE_PASS | tee evidence/vpn-lifecycle.txt

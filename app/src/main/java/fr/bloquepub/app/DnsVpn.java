@@ -232,7 +232,17 @@ public final class DnsVpn extends VpnService {
                 tcp4=new TcpVpnWorker(4,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,token,stats,NetworkDiagnostics.TCP4),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,4));
                 tcp6=new TcpVpnWorker(6,MultiTcpTransport.nativeEngine(),tcpPool,q->resolveDns(q,token,stats,NetworkDiagnostics.TCP6),output,()->generation==token&&health.running(),failure,SystemClock::elapsedRealtime,stats,()->tcpReady(token,health,6));
             }catch(RuntimeException|LinkageError e){degradeTcp(token,health);}
+            // A bounded poll prevents an idle blocking TUN read from retaining the
+            // kernel file reference indefinitely after another thread closes it.
+            android.system.StructPollfd ready=new android.system.StructPollfd();
+            ready.fd=fd.getFileDescriptor();
+            ready.events=(short)android.system.OsConstants.POLLIN;
+            android.system.StructPollfd[] watched={ready};
             while(generation==token&&!Thread.currentThread().isInterrupted()){
+                int events=android.system.Os.poll(watched,500);
+                if(generation!=token||Thread.currentThread().isInterrupted())break;
+                if(events==0)continue;
+                if((ready.revents&android.system.OsConstants.POLLIN)==0)break;
                 int n=in.read(buf);if(n<0)break;if(n>Packet.MTU){stats.invalidPacket(PacketReason.SIZE);continue;}
                 int family=TcpIpPacket.family(buf,n);if(family!=0){TcpVpnWorker w=family==4?tcp4:tcp6;if(!health.running()||w==null){stats.dropped(NetworkDiagnostics.channel(true,family));}else w.offer(buf,n);continue;}
                 Packet p=Packet.parse(buf,n);if(p==null){stats.invalidPacket(PacketReason.classify(buf,n));continue;}Dns.Question q=Dns.question(p.query);if(q==null){stats.invalidPacket(PacketReason.DNS_INVALID);continue;}

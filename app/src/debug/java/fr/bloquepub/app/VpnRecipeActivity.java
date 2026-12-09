@@ -13,13 +13,23 @@ public final class VpnRecipeActivity extends Activity {
         super.onCreate(state);
         status=new TextView(this);
         setContentView(status);
+        handle(getIntent());
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handle(intent);
+    }
+    private void handle(Intent intent){
         if(!BuildConfig.DEBUG || !BuildConfig.VPN_RECIPE_ROUTE || H4Admission.APPROVED_ROUTE){
             status.setText("RECIPE_DISABLED"); return;
         }
-        if("stop".equals(getIntent().getAction())){
+        if("stop".equals(intent.getAction())){
             if(!AutoStart.remember(this,false)){status.setText("RECIPE_STOP_FAILED");return;}
-            stopService(new Intent(this,DnsVpn.class));
-            status.setText("RECIPE_STOP_REQUESTED");return;
+            boolean delivered=stopService(new Intent(this,DnsVpn.class));
+            android.util.Log.i("PepouzVpnLifecycle","STOP_REQUEST delivered="+delivered);
+            status.setText("RECIPE_STOP_REQUESTED");
+            finish();return;
         }
         Intent consent=VpnService.prepare(this);
         if(consent!=null){status.setText("RECIPE_CONSENT_REQUIRED");startActivityForResult(consent,42);}
@@ -36,6 +46,7 @@ public final class VpnRecipeActivity extends Activity {
             if(!AutoStart.remember(this,true))throw new java.io.IOException("choice persistence");
             startForegroundService(new Intent(this,DnsVpn.class).setAction(DnsVpn.USER_CHOICE));
             status.setText("RECIPE_START_REQUESTED");
+            finish();
         }catch(Exception e){status.setText("RECIPE_START_FAILED "+e.getClass().getSimpleName());}
     }
 }
