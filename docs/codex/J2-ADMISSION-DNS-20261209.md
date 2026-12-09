@@ -19,3 +19,6 @@ We develop Pepouz, a free, no-account, no-advertising Android DNS filtering clie
 
 ## Portes restantes
 Politique d'exploitation, recette du tunnel et des transitions de mode, revue de livraison, droits et renouvellement Ads. Ne pas clôturer J2 sur les seules preuves de transport.
+
+## Qualification intégrale — CI 181
+Commit e9e315570e952f36048ef92e2d51e12649cd9de6, run 48290159566, job 148259306744 : succès. 20 scénarios DNS et fabrique, 8 requêtes via UID Android indépendant (IPv4/IPv6, UDP/TCP, contrôle légitime et démonstration de blocage), consentement Android normal, établissement et disparition de l'interface TUN après arrêt explicite. Trois marqueurs obligatoires présents. Compilation Android, tests hôtes, audits et quatre ABI réussis. La correction stopNow ferme explicitement le TUN avant stopService. Preuve limitée à l'émulateur et aux cas documentés ; ne vaut pas qualification statistique, physique ni admission commerciale. Les transitions de mode à tunnel constant et la politique d'exploitation restent à qualifier. Les deux fournisseurs restent obligatoires ; aucun verrou de production levé.
