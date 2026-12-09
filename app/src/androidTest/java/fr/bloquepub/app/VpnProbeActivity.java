@@ -15,6 +15,7 @@ public final class VpnProbeActivity extends Activity {
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
         TextView view=new TextView(this);view.setText("VPN probe running");setContentView(view);
+        final boolean protectedMode=!"standard".equals(getIntent().getAction());
         new Thread(()->{
             try{
                 if(android.os.Process.myUid()==getPackageManager().getApplicationInfo("fr.bloquepub.app.experimental",0).uid)
@@ -23,10 +24,11 @@ public final class VpnProbeActivity extends Activity {
                     for(boolean tcp:new boolean[]{false,true})
                         for(String name:new String[]{"example.com","malware.testcategory.com"}){
                             byte[] q=query(name),r=exchange(server,tcp,q);
-                            verify(q,r,name.startsWith("malware."));
+                            verify(q,r,protectedMode&&name.startsWith("malware."));
                             Log.i(TAG,"PASS "+server+" "+(tcp?"TCP":"UDP")+" "+name);
                         }
                 Log.i(TAG,"PEPOUZ_VPN_PACKETS_PASS");
+                runOnUiThread(this::finish);
             }catch(Exception e){Log.e(TAG,"PEPOUZ_VPN_PACKETS_FAIL",e);}
         },"vpn-probe").start();
     }

@@ -141,6 +141,40 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   cat evidence/vpn-packets.txt
   grep -F 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
   if grep -Fq 'PEPOUZ_VPN_PACKETS_FAIL' evidence/vpn-packets.txt; then exit 1; fi
+  # Verify the same OS VPN network remains established across both mode changes.
+  vpn_id() {
+    adb shell dumpsys connectivity | awk '/NetworkAgentInfo\{network\{[0-9]+\}.*VPN CONNECTED.*10\.231\.0\.2/ {split($0,a,"network{"); split(a[2],b,"}"); print b[1]}'
+  }
+  original_vpn=$(vpn_id)
+  test -n "$original_vpn"
+  for mode in standard protected; do
+    adb logcat -c
+    adb shell am start -W -a "$mode" -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+    expected=false
+    if [ "$mode" = protected ]; then expected=true; fi
+    for attempt in $(seq 1 20); do
+      adb logcat -d -s PepouzVpnLifecycle:I > "evidence/mode-$mode-choice.txt"
+      if grep -Fq "MODE_REQUEST enabled=$expected" "evidence/mode-$mode-choice.txt"; then break; fi
+      sleep 1
+    done
+    grep -F "MODE_REQUEST enabled=$expected" "evidence/mode-$mode-choice.txt"
+    # Resolver watchdog publishes within five seconds under normal conditions.
+    sleep 6
+    test "$(vpn_id)" = "$original_vpn"
+    adb shell am force-stop "$pkg.test"
+    adb logcat -c
+    adb shell am start -W -a "$mode" -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
+    for attempt in $(seq 1 90); do
+      adb logcat -d -s PepouzVpnProbe:I > "evidence/mode-$mode-packets.txt"
+      if grep -Eq 'PEPOUZ_VPN_PACKETS_(PASS|FAIL)' "evidence/mode-$mode-packets.txt"; then break; fi
+      sleep 2
+    done
+    cat "evidence/mode-$mode-packets.txt"
+    grep -F 'PEPOUZ_VPN_PACKETS_PASS' "evidence/mode-$mode-packets.txt"
+    if grep -Fq 'PEPOUZ_VPN_PACKETS_FAIL' "evidence/mode-$mode-packets.txt"; then exit 1; fi
+    test "$(vpn_id)" = "$original_vpn"
+  done
+  echo PEPOUZ_VPN_TRANSITIONS_PASS | tee evidence/vpn-transitions.txt
   adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
   adb logcat -d -s PepouzVpnLifecycle:I > evidence/vpn-stop-request.txt
   cat evidence/vpn-stop-request.txt

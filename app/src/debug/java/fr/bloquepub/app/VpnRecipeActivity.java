@@ -24,6 +24,18 @@ public final class VpnRecipeActivity extends Activity {
         if(!BuildConfig.DEBUG || !BuildConfig.VPN_RECIPE_ROUTE || H4Admission.APPROVED_ROUTE){
             status.setText("RECIPE_DISABLED"); return;
         }
+        if("standard".equals(intent.getAction())||"protected".equals(intent.getAction())){
+            final boolean enabled="protected".equals(intent.getAction());
+            new Thread(()->{
+                try{
+                    if(!DnsVpn.active)throw new java.io.IOException("VPN inactive");
+                    Rules.setSecurityRequested(this,enabled);
+                    android.util.Log.i("PepouzVpnLifecycle","MODE_REQUEST enabled="+enabled);
+                }catch(Exception e){android.util.Log.e("PepouzVpnLifecycle","MODE_REQUEST_FAILED",e);}
+                finally{runOnUiThread(this::finish);}
+            },"recipe-choice").start();
+            return;
+        }
         if("stop".equals(intent.getAction())){
             if(!AutoStart.remember(this,false)){status.setText("RECIPE_STOP_FAILED");return;}
             boolean delivered=DnsVpn.stopNow(this);

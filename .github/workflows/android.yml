@@ -273,6 +273,7 @@ jobs:
           grep -Fx 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt
           grep -F 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
           grep -Fx 'PEPOUZ_VPN_LIFECYCLE_PASS' evidence/vpn-lifecycle.txt
+          grep -Fx 'PEPOUZ_VPN_TRANSITIONS_PASS' evidence/vpn-transitions.txt
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
