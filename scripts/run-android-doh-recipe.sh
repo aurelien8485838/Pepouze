@@ -132,8 +132,16 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   grep -F '10.231.0.1' evidence/vpn-interfaces.txt
   # Shell UID is outside the excluded application. Send raw DNS to the TUN
   # virtual servers; validate transaction ID, response and actual answer.
-  python3 scripts/vpn-packet-recipe.py | tee evidence/vpn-packets.txt
-  grep -Fx 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
+  adb logcat -c
+  adb shell am start -W -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
+  for attempt in $(seq 1 90); do
+    adb logcat -d -s PepouzVpnProbe:I > evidence/vpn-packets.txt
+    if grep -Eq 'PEPOUZ_VPN_PACKETS_(PASS|FAIL)' evidence/vpn-packets.txt; then break; fi
+    sleep 2
+  done
+  cat evidence/vpn-packets.txt
+  grep -F 'PEPOUZ_VPN_PACKETS_PASS' evidence/vpn-packets.txt
+  if grep -Fq 'PEPOUZ_VPN_PACKETS_FAIL' evidence/vpn-packets.txt; then exit 1; fi
   adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
   for attempt in $(seq 1 30); do
     adb shell ip addr > evidence/vpn-stopped-interfaces.txt
