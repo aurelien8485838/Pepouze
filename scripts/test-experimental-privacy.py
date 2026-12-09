@@ -330,6 +330,20 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         for forbidden in ('Bundle','Log.','Net.','Clipboard'):
             self.assertNotIn(forbidden,draft)
 
+    def test_dns_provider_privacy_notice_matches_build_admission(self):
+        main=(policy.JAVA/'MainActivity.java').read_text()
+        self.assertIn('protectionHelp(options,H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE)',main)
+        self.assertIn('?R.string.ui_dns_privacy_protective:R.string.ui_dns_privacy_standard)',main)
+        import xml.etree.ElementTree as ET
+        strings=ET.parse(policy.ROOT/'app/src/main/res/values/strings.xml').getroot()
+        values={x.get('name'):x.text for x in strings if x.tag=='string'}
+        for key,providers in (('ui_dns_privacy_standard',('Cloudflare','Google')),
+                              ('ui_dns_privacy_protective',('Cloudflare Security','CleanBrowsing Security','Google'))):
+            for provider in providers:
+                self.assertIn(provider,values[key])
+            self.assertIn('chiffrée',values[key])
+            self.assertIn('confidentialité',values[key])
+
     def test_hybrid_qualification_and_activation_guard(self):
         net=(policy.JAVA/'Net.java').read_text()
         self.assertIn('resolveProfile(q,DnsProfile.STANDARD,new Budget(12000),Net::exchangeDns)',net)

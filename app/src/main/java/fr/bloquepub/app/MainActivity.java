@@ -215,6 +215,8 @@ public final class MainActivity extends SecurityDiagnosticActivity {
         protectionHelp(options,R.string.ui_settings_about_help);
         BrandUi.heading(options,R.string.ui_settings_privacy_title);
         protectionHelp(options,R.string.ui_settings_privacy_help);
+        protectionHelp(options,H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE)
+                ?R.string.ui_dns_privacy_protective:R.string.ui_dns_privacy_standard);
         protectionHelp(options,R.string.brand_limits);
         advancedSettings=new BrandUi.Section(preferences,R.string.ui_advanced_settings,R.drawable.ic_pepouze_settings);
         LinearLayout advanced=advancedSettings.body;

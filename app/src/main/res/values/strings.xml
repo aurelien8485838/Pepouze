@@ -173,6 +173,8 @@
     <string name="ui_settings_notifications_failed">Impossible d’ouvrir les notifications. Ouvrez les réglages Android.</string>
     <string name="ui_settings_privacy_title">Confidentialité</string>
     <string name="ui_settings_privacy_help">Aucun historique des sites visités. Les rapports restent sur votre téléphone, sauf si vous choisissez de les exporter ou de les partager.</string>
+    <string name="ui_dns_privacy_standard">Les noms de domaine nécessaires à la résolution DNS sont transmis par connexion chiffrée à Cloudflare ou Google. Ces fournisseurs appliquent leurs propres règles de confidentialité.</string>
+    <string name="ui_dns_privacy_protective">Le mode DNS sécurisé utilise Cloudflare Security et CleanBrowsing Security. Les noms de domaine nécessaires à la résolution leur sont transmis par connexion chiffrée. Le mode standard utilise Cloudflare ou Google. Ces fournisseurs appliquent leurs propres règles de confidentialité.</string>
     <string name="ui_settings_about_title">À propos de Pépouz\'</string>
     <string name="ui_settings_about_help">Pépouz\' filtre les requêtes DNS prises en charge. Il ne remplace pas un antivirus.</string>
     <string name="ui_appearance_title">Apparence</string>
