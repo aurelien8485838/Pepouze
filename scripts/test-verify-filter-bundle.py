@@ -30,6 +30,24 @@ class BundleTest(unittest.TestCase):
         manifest.write_bytes(canonical+sig.hex().encode()+b'\n')
         return (manifest,feed,pub,'synthetic',1,sha(pub),sha(feed))
     def check(self,s,a): return b.verify_bundle(s,a,self.psl,sha(self.psl),100)
+    def test_prepare_android_seed(self):
+        import json
+        spec=importlib.util.spec_from_file_location('prepare',Path(__file__).with_name('prepare-ads-android.py'))
+        module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        a=self.pair('advertising')
+        with tempfile.TemporaryDirectory() as d:
+            output=Path(d)/'seed'
+            result=module.prepare(a,self.psl,sha(self.psl),100,output)
+            self.assertEqual(set(x.name for x in output.iterdir()),{
+                'signed-advertising-public.der','signed-advertising-manifest.txt',
+                'signed-advertising-domains.txt','review.json'})
+            self.assertEqual(sha(output/'signed-advertising-public.der'),result['der_sha256'])
+            self.assertEqual((output/'signed-advertising-domains.txt').read_bytes(),a[1].read_bytes())
+            self.assertFalse(json.loads((output/'review.json').read_text())['operational_approval'])
+            with self.assertRaises(ValueError): module.prepare(a,self.psl,sha(self.psl),100,output)
+            rejected=Path(d)/'rejected'
+            with self.assertRaises(ValueError): module.prepare(a,self.psl,sha(self.psl),200,rejected)
+            self.assertFalse(rejected.exists())
     def test_ads_only(self):
         a=self.pair('advertising')
         result=b.verify_ads_only(a,self.psl,sha(self.psl),100)
