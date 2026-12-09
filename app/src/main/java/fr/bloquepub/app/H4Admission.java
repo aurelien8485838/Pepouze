@@ -5,8 +5,11 @@ final class H4Admission {
     // Build-reviewed evidence only. Keep the candidate off until BOTH providers,
     // policy and Android routing are qualified; no remote or preference override.
     private static final boolean POLICY_QUALIFIED = false;
-    private static final boolean PRIMARY_ANDROID_QUALIFIED = false;
-    private static final boolean BACKUP_ANDROID_QUALIFIED = false;
+    // CI162, 48255205202, b0a20b9c: real binary POST on Android,
+    // Cloudflare 5/5, CleanBrowsing 8/8. Transport and fixed demonstrations
+    // only; policy, integrated VPN routing and release review remain separate.
+    private static final boolean PRIMARY_ANDROID_QUALIFIED = true;
+    private static final boolean BACKUP_ANDROID_QUALIFIED = true;
     private static final boolean ROUTING_QUALIFIED = false;
     private static final boolean RELEASE_REVIEWED = false;
     static final boolean APPROVED_ROUTE = RELEASE_REVIEWED &&
