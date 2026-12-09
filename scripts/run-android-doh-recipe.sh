@@ -99,3 +99,45 @@ done
 test -s evidence/doh.txt
 cat evidence/doh.txt
 grep -Fx 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
+
+# Full VPN lifecycle: ordinary Android consent, no privileged grant.
+if grep -Fxq 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt; then
+  adb shell am start -W -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    adb shell uiautomator dump /sdcard/pepouz-consent.xml >/dev/null 2>&1 || true
+    adb exec-out cat /sdcard/pepouz-consent.xml > evidence/vpn-consent.xml
+    coords=$(python3 -c 'import sys,re,xml.etree.ElementTree as E
+try:
+ for n in E.parse(sys.argv[1]).iter("node"):
+  if n.get("resource-id") in ("android:id/button1","com.android.vpndialogs:id/button1") and n.get("clickable")=="true":
+   a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds",""))); print((a+c)//2,(b+d)//2); break
+except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
+    if [ -n "$coords" ]; then
+      if grep -q 'com.android.vpndialogs' evidence/vpn-consent.xml; then
+        adb shell input tap $coords
+        break
+      fi
+    fi
+    adb shell dumpsys connectivity > evidence/vpn-connectivity.txt
+    if grep -F '10.231.0.2' evidence/vpn-connectivity.txt >/dev/null; then break; fi
+    sleep 2
+  done
+  for attempt in $(seq 1 30); do
+    adb shell dumpsys connectivity > evidence/vpn-connectivity.txt
+    if grep -F '10.231.0.2' evidence/vpn-connectivity.txt >/dev/null; then break; fi
+    sleep 2
+  done
+  grep -F '10.231.0.2' evidence/vpn-connectivity.txt
+  adb shell ip addr > evidence/vpn-interfaces.txt
+  grep -F '10.231.0.1' evidence/vpn-interfaces.txt
+  adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    adb shell ip addr > evidence/vpn-stopped-interfaces.txt
+    if ! grep -Fq '10.231.0.1' evidence/vpn-stopped-interfaces.txt; then break; fi
+    sleep 2
+  done
+  if grep -Fq '10.231.0.1' evidence/vpn-stopped-interfaces.txt; then
+    echo "::error::VPN interface remains after stop"; exit 1
+  fi
+  echo PEPOUZ_VPN_LIFECYCLE_PASS | tee evidence/vpn-lifecycle.txt
+fi
