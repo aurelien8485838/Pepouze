@@ -24,7 +24,9 @@ public final class VpnProbeActivity extends Activity {
                     for(boolean tcp:new boolean[]{false,true})
                         for(String name:new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid"}){
                             byte[] q=query(name),r=exchange(server,tcp,q);
-                            verify(q,r,(protectedMode&&name.startsWith("malware."))||name.equals("googleads.g.doubleclick.net")||name.equals("pepouz-recipe-ads.invalid"));
+                            boolean localAds=name.equals("googleads.g.doubleclick.net")||name.equals("pepouz-recipe-ads.invalid");
+                            if(localAds)verifyLocalBlock(q,r);
+                            else verify(q,r,protectedMode&&name.startsWith("malware."));
                             Log.i(TAG,"PASS "+server+" "+(tcp?"TCP":"UDP")+" "+name);
                         }
                 Log.i(TAG,"PEPOUZ_VPN_PACKETS_PASS");
@@ -55,6 +57,13 @@ public final class VpnProbeActivity extends Activity {
     private static int u16(byte[] b,int p){return ((b[p]&255)<<8)|(b[p+1]&255);}
     private static int skipName(byte[] b,int p)throws IOException{
         while(p<b.length){int n=b[p++]&255;if(n==0)return p;if((n&192)==192&&p<b.length)return p+1;if(n>63||p+n>b.length)break;p+=n;}throw new IOException("invalid RR name");
+    }
+    // Local DnsPolicy denial is NXDOMAIN, unlike Cloudflare's zero-address answer.
+    private static void verifyLocalBlock(byte[] q,byte[] r)throws IOException{
+        if(r.length!=q.length||u16(r,0)!=0x5271||(u16(r,2)&0x800f)!=0x8003
+                ||u16(r,4)!=1||u16(r,6)!=0||u16(r,8)!=0||u16(r,10)!=0
+                ||!Arrays.equals(Arrays.copyOfRange(q,12,q.length),Arrays.copyOfRange(r,12,r.length)))
+            throw new IOException("expected local NXDOMAIN without resource records");
     }
     private static void verify(byte[] q,byte[] r,boolean blocked)throws IOException{
         if(r.length<q.length||u16(r,0)!=0x5271||(u16(r,2)&0x800f)!=0x8000||u16(r,4)!=1||!Arrays.equals(Arrays.copyOfRange(q,12,q.length),Arrays.copyOfRange(r,12,q.length)))throw new IOException("invalid DNS response");
