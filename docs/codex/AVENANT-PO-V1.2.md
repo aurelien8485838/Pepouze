@@ -12,3 +12,7 @@ Protection DNS Ads et Security, automatique, gratuite, sans compte, sans télém
 - Renouvellement : cadence adaptée aux sources, retrait et expiration sûrs ; démontrer au moins deux cycles réels et récupération en recette. Pas d'obligation de construire une usine de découverte propriétaire avant sortie.
 ## Portes
 J2 : au moins une liste Ads et une liste Security utilisables légalement, ou Security assuré par résolveur qualifié avec liste locale explicitement facultative ; preuve réelle de blocage et non-blocage sur cas documentés, mise à jour et récupération, CI exacte verte et APK recette. Les preuves synthétiques seules ne suffisent pas. J3 : recette physique et infrastructure officielle selon autorisations ; J4 : nettoyage, audit des écarts et livraison finale. Pas de clôture automatique par cet avenant.
+
+
+## Répartition ultérieure
+Voir AVENANT-PO-V1.3.md pour les seules portes transférées de J2 vers J3. Toutes les exigences de production restent bloquantes avant diffusion.
