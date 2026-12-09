@@ -96,11 +96,32 @@ jobs:
               from contextlib import closing
               root = pathlib.Path(tmp)
               second_raw = download(url)
+              second_header = []
+              for line in second_raw.decode('utf-8-sig').splitlines():
+                  if line.startswith('#') or not line.strip():
+                      second_header.append(line)
+                  else:
+                      break
+              if not second_header or len(second_header) > 500:
+                  raise ValueError('second acquisition missing or oversized attribution header')
+              second_notice = '\n'.join(second_header) + '\n'
+              if 'creativecommons.org/licenses/by/3.0/' not in second_notice.lower() or 'adaway' not in second_notice.lower():
+                  raise ValueError('second acquisition changed declared license or attribution; review required')
               second_source = root / 'second.hosts'
               second_source.write_bytes(second_raw)
               second_report, second_body = load('prepare-advertising-candidate').prepare_exact_hosts(second_source, psl, psl_hash)
               if second_body is None:
                   raise ValueError('second conversion refused')
+              second_provenance = dict(provenance,
+                  source_sha256=hashlib.sha256(second_raw).hexdigest(),
+                  source_header=second_notice,
+                  candidate_sha256=second_report['candidate_sha256'],
+                  collected_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  sequence=2,
+                  attribution_changed=second_notice != notice)
+              (folder / 'renewal-attribution-review.json').write_text(json.dumps(second_provenance,indent=2),encoding='utf-8')
+              if second_notice != notice:
+                  raise ValueError('attribution changed between acquisitions; review required')
               keys, policy = {}, {}
               for family in recovery.FAMILIES:
                   key = root / (family + '.key')
