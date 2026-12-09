@@ -217,7 +217,8 @@ jobs:
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > app/build/reports/security/debug-manifest.txt
           "$aapt" dump xmltree "$release" AndroidManifest.xml > app/build/reports/security/release-manifest.txt
           grep -F 'fr.bloquepub.app.DohRecipeActivity' app/build/reports/security/debug-manifest.txt
-          if grep -F 'DohRecipeActivity' app/build/reports/security/release-manifest.txt; then
+          grep -F 'fr.bloquepub.app.VpnRecipeActivity' app/build/reports/security/debug-manifest.txt
+          if grep -E 'DohRecipeActivity|VpnRecipeActivity' app/build/reports/security/release-manifest.txt; then
             echo "::error::Debug-only qualification activity found in release"
             exit 1
           fi
