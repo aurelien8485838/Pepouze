@@ -94,7 +94,63 @@ final class DohRecipe {
         }
         report.append("Cloudflare benign=").append(primaryBenign).append("/4 protection=").append(primaryProtection).append("/1\n");
         report.append("CleanBrowsing benign=").append(backupBenign).append("/4 protection=").append(backupProtection).append("/4\n");
-        if(primaryBenign==4&&backupBenign==4&&primaryProtection==1&&backupProtection==4)
+        // Exercise the runtime profile factory with controlled transport faults.
+        // Only the primary failure is injected in the first two scenarios;
+        // the secondary uses the actual Android HTTPS/TLS implementation.
+        int routing=0;
+        H4Admission.Outcome review=H4Admission.evaluateV12(true,false,true,true,true,true);
+        final String primary="https://security.cloudflare-dns.com/dns-query";
+        final String backup="https://doh.cleanbrowsing.org/doh/security-filter/";
+        for(String name:new String[]{"example.com","sub19.blocked-site-hole-cert.pl"}){
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            try{
+                byte[] q=query(name,1);
+                Resolver.Upstream upstream=Net.protectiveUpstream(review,(url,request,budget)->{
+                    calls.add(url);
+                    if(url.equals(primary))throw new java.net.SocketTimeoutException("injected primary outage");
+                    if(!url.equals(backup))throw new java.io.IOException("unexpected route");
+                    return Net.exchangeDns(url,request,budget);
+                });
+                byte[] answer=upstream.resolve(q);
+                boolean benign=name.equals("example.com");
+                int count=((answer[6]&255)<<8)|(answer[7]&255);
+                if(!calls.equals(java.util.Arrays.asList(primary,backup))||
+                   !Dns.validResponse(q,answer)||
+                   !(benign?((answer[3]&15)==0&&count>0):((answer[3]&15)==3&&count==0)))
+                    throw new java.io.IOException("failover verification failed");
+                routing++;
+                report.append("PASS injected primary outage; real secondary name=").append(name).append('\n');
+            }catch(Exception e){report.append("FAIL failover ").append(e.getClass().getSimpleName()).append('\n');}
+        }
+        try{
+            byte[] q=query("example.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            Resolver.Upstream upstream=Net.protectiveUpstream(review,(url,request,budget)->{
+                calls.add(url);throw new java.io.IOException("injected outage");
+            });
+            boolean failed=false;
+            try{upstream.resolve(q);}catch(java.io.IOException expected){failed=true;}
+            if(!failed||!calls.equals(java.util.Arrays.asList(primary,backup)))
+                throw new java.io.IOException("unexpected fallback");
+            routing++;
+            report.append("PASS injected dual outage; no unfiltered route\n");
+        }catch(Exception e){report.append("FAIL dual outage ").append(e.getClass().getSimpleName()).append('\n');}
+        try{
+            byte[] q=query("malware.testcategory.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            Resolver.Upstream upstream=Net.protectiveUpstream(review,(url,request,budget)->{
+                calls.add(url);
+                if(!url.equals(primary))throw new java.io.IOException("unexpected policy retry");
+                return Net.exchangeDns(url,request,budget);
+            });
+            if(!substitution(q,upstream.resolve(q),new int[]{0,0,0,0})||
+               !calls.equals(java.util.Collections.singletonList(primary)))
+                throw new java.io.IOException("policy response not preserved");
+            routing++;
+            report.append("PASS real primary policy response; no fallback\n");
+        }catch(Exception e){report.append("FAIL policy route ").append(e.getClass().getSimpleName()).append('\n');}
+        report.append("Protective routing=").append(routing).append("/4\n");
+        if(primaryBenign==4&&backupBenign==4&&primaryProtection==1&&backupProtection==4&&routing==4)
             report.append("PEPOUZ_DOH_RECIPE_PASS\n");
         return report.toString();
     }
