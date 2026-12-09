@@ -9,12 +9,29 @@ import shutil
 import subprocess
 import tempfile
 import time
+import re
+from urllib.parse import urlsplit
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name+'.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+def route(value):
+    parsed = urlsplit(value)
+    # Strict subset of the Android canonical HTTPS route policy.
+    if (parsed.scheme != 'https' or not parsed.hostname
+            or parsed.netloc != parsed.hostname
+            or not re.fullmatch(r'[a-z0-9]+(?:[.-][a-z0-9]+)+',parsed.hostname)
+            or not re.search(r'[a-z]',parsed.hostname.rsplit('.',1)[-1])
+            or parsed.query or parsed.fragment or '?' in value or '#' in value
+            or not re.fullmatch(r'/[A-Za-z0-9._/-]+',parsed.path)
+            or '//' in parsed.path or parsed.path.endswith('/')
+            or any(x in ('.','..') for x in parsed.path.split('/'))):
+        raise ValueError('invalid canonical HTTPS distribution route')
+    return value
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
@@ -24,12 +41,22 @@ def main():
         p.add_argument('--'+name, required=True)
     for name in ('sequence','floor','expires-ms'):
         p.add_argument('--'+name, required=True, type=int)
+    p.add_argument('--body-url')
+    p.add_argument('--manifest-url')
     a = p.parse_args()
     signer = load('sign-security-feed')
     verifier = load('verify-filter-bundle')
     try:
         if a.output.exists() or a.sequence <= a.floor:
             raise ValueError('existing output or rollback')
+        if (a.body_url is None) != (a.manifest_url is None):
+            raise ValueError('both HTTPS routes required')
+        profile = None
+        if a.body_url is not None:
+            body_url,manifest_url=route(a.body_url),route(a.manifest_url)
+            if body_url == manifest_url:
+                raise ValueError('distinct distribution routes required')
+            profile = (body_url,manifest_url)
         now = time.time_ns()//1000000
         with tempfile.TemporaryDirectory(dir=a.output.parent) as tmp:
             stage = Path(tmp)/'distribution'
@@ -46,6 +73,11 @@ def main():
             if hashlib.sha256(public.read_bytes()).hexdigest() != result['advertising']['der_sha256']:
                 raise ValueError('DER pin mismatch')
             (stage/'verification.json').write_text(json.dumps({'operational_approval':False,'source':a.source,'families':result},sort_keys=True,indent=2)+'\n',encoding='utf-8')
+            if profile:
+                pin=result['advertising']['der_sha256']
+                candidate={'operational_approval':False,'security':None,'advertising':{
+                    'source':a.source,'body':profile[0],'manifest':profile[1],'publicKeySha256':pin}}
+                (stage/'android-profile-candidate.json').write_text(json.dumps(candidate,sort_keys=True,indent=2)+'\n',encoding='utf-8')
             # Reserve destination exclusively; never replace an existing distribution.
             a.output.mkdir()
             try:

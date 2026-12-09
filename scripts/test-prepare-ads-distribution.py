@@ -48,6 +48,26 @@ class PrepareAdsTest(unittest.TestCase):
         r,_=self.invoke('valid')
         self.assertNotEqual(r.returncode,0)
         self.assertEqual(original,{x.name:sha(x) for x in p.iterdir()})
+    def test_android_profile_candidate(self):
+        r,p=self.invoke('profile',**{'body-url':'https://feeds.example.org/ads.txt','manifest-url':'https://feeds.example.org/ads.manifest'})
+        self.assertEqual(r.returncode,0,r.stderr.decode())
+        profile=json.loads((p/'android-profile-candidate.json').read_text())
+        self.assertFalse(profile['operational_approval'])
+        self.assertIsNone(profile['security'])
+        self.assertEqual(profile['advertising']['publicKeySha256'],sha(p/'signed-advertising-public.der'))
+        self.assertEqual(profile['advertising']['body'],'https://feeds.example.org/ads.txt')
+    def test_invalid_routes(self):
+        good='https://feeds.example.org/ads.manifest'
+        for i,bad in enumerate(('http://feeds.example.org/ads.txt','https://user@feeds.example.org/ads.txt',
+                 'https://feeds.example.org:443/ads.txt','https://feeds.example.org/../ads.txt',
+                 'https://feeds.example.org/ads.txt?x=1','https://127.0.0.1/ads.txt',good)):
+            with self.subTest(route=bad):
+                r,p=self.invoke('route-'+str(i),**{'body-url':bad,'manifest-url':good})
+                self.assertNotEqual(r.returncode,0)
+                self.assertFalse(p.exists())
+        r,p=self.invoke('partial-route',**{'body-url':good})
+        self.assertNotEqual(r.returncode,0)
+        self.assertFalse(p.exists())
     def test_rejections_leave_no_package(self):
         for name, changes in [
             ('wrong-key',{'private-key':self.root/'other.private'}),
