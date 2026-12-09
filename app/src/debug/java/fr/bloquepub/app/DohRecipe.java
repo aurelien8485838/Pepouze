@@ -82,6 +82,25 @@ final class DohRecipe {
             }catch(Exception e){report.append("INCONCLUSIVE ").append(e.getClass().getSimpleName());}
             report.append(" protection secondary=").append(secondary).append(" name=").append(names[i]).append('\n');
         }
+        // Alternative candidate, isolated from runtime routing and from the
+        // existing acceptance marker. No fallback or automatic admission.
+        final String alternative="https://doh.cleanbrowsing.org/doh/security-filter/";
+        for(String name:new String[]{"example.com","www.iana.org","malware.testcategory.com","sub19.blocked-site-hole-cert.pl","sub21.blocked-site-hole-cert.pl"}){
+            for(int type:new int[]{1,28}){
+                long begin=android.os.SystemClock.elapsedRealtime();
+                report.append("alternative CleanBrowsing name=").append(name).append(" type=").append(type);
+                try{
+                    byte[] q=query(name,type);
+                    byte[] r=Net.exchangeDns(alternative,q,new Net.Budget(12000));
+                    if(!Dns.validResponse(q,r))throw new java.io.IOException("invalid DNS response");
+                    report.append(" rcode=").append(r[3]&15).append(" answers=").append(((r[6]&255)<<8)|(r[7]&255));
+                    // Report exact demonstration evidence only; a negative answer
+                    // without an independent control is not proof of filtering.
+                    if(type==1)report.append(" zero_address=").append(substitution(q,r,new int[]{0,0,0,0}));
+                }catch(Exception e){report.append(" error=").append(e.getClass().getSimpleName());}
+                report.append(" ms=").append(android.os.SystemClock.elapsedRealtime()-begin).append('\n');
+            }
+        }
         if(passed==11)report.append("PEPOUZ_DOH_RECIPE_PASS\n");
         return report.toString();
     }
