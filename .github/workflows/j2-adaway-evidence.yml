@@ -16,6 +16,7 @@ on:
       - filter-lab/rehearsal_crypto.py
 permissions:
   contents: read
+  actions: read
 jobs:
   acquire:
     runs-on: ubuntu-latest
@@ -202,6 +203,40 @@ jobs:
               renewal = {'synthetic_delta_test':{'sequence':3,'removed':1,'added':1,'rollback_refused':True,'recovered':True,'upstream_change':False},'first_sha256':result['candidate_sha256'],'second_sha256':second_report['candidate_sha256'],'same_content':body==second_body,'accepted_sequences':[1,2],'corrupt_update_refused':True,'reopened_sequence':2,'expiry_refused':True,'trust':'ephemeral rehearsal keys only','admitted':False}
               (folder / 'renewal-review.json').write_text(json.dumps(renewal,indent=2),encoding='utf-8')
               print(json.dumps(renewal,ensure_ascii=True))
+          PY
+      - name: Compare with independent earlier successful acquisition
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR_RUN: '48194615325'
+          PRIOR_HEAD: '411128ee971cb344dcc8b8724f387834d50e8433'
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR_RUN" > prior-run.json
+          python3 -c 'import json,os; r=json.load(open("prior-run.json")); assert r["head_sha"]==os.environ["PRIOR_HEAD"] and r["conclusion"]=="success" and r["head_branch"]=="codex/jalon-2-recette"'
+          gh run download "$PRIOR_RUN" --repo "$GITHUB_REPOSITORY" --name j2-adaway-review --dir prior-ads-review
+          python3 - <<'PY'
+          import json, pathlib, datetime, re, os
+          def load(folder,name):
+              return json.loads((pathlib.Path(folder)/name).read_text())
+          previous=load('prior-ads-review','source-review.json')
+          current=load('j2-ads-evidence','source-review.json')
+          p=load('prior-ads-review','attribution-review.json')
+          c=load('j2-ads-evidence','attribution-review.json')
+          for source, provenance, folder in ((previous,p,'prior-ads-review'),(current,c,'j2-ads-evidence')):
+              assert source['source']==provenance['source']=='https://adaway.org/hosts.txt'
+              assert source['sha256']==provenance['source_sha256']
+              assert re.fullmatch('[a-f0-9]{64}',source['sha256'])
+              assert provenance['declared_license']=='CC-BY-3.0'
+              test=load(folder,'java-review.json')
+              assert test['status']=='passed' and test['candidate_sha256']==provenance['candidate_sha256']
+              renewal=load(folder,'renewal-review.json')
+              assert renewal['accepted_sequences']==[1,2] and renewal['corrupt_update_refused'] and renewal['expiry_refused'] and renewal['reopened_sequence']==2
+          elapsed=(datetime.datetime.fromisoformat(current['collected_utc'])-datetime.datetime.fromisoformat(previous['collected_utc'])).total_seconds()
+          assert elapsed>=3600, 'acquisition cycles not separated by at least one hour'
+          assert p['source_header']==c['source_header'], 'source attribution changed; review required'
+          report={'prior_run':os.environ['PRIOR_RUN'],'prior_head':os.environ['PRIOR_HEAD'],'current_head':os.environ['GITHUB_SHA'],'elapsed_seconds':elapsed,'prior_acquired':previous['collected_utc'],'current_acquired':current['collected_utc'],'source_hash_changed':previous['sha256']!=current['sha256'],'candidate_hash_changed':p['candidate_sha256']!=c['candidate_sha256'],'two_separate_review_cycles':True,'same_persistent_signed_state_across_runs':False,'admitted':False}
+          pathlib.Path('j2-ads-evidence/separated-cycle-review.json').write_text(json.dumps(report,indent=2))
+          print(json.dumps(report))
           PY
       - name: Preserve source review
         if: always()
