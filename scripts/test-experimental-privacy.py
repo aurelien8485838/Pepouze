@@ -40,7 +40,13 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         self.assertIn('if(recovering||tun!=null)return START_STICKY;',vpn)
         self.assertIn('if(AutoStart.canResume(this)&&AutoStart.remaining(this)==0)',vpn)
         self.assertIn('stopping=true;AutoStart.remember(this,false);',vpn)
-        self.assertLess(main.index('boolean saved=AutoStart.remember(this,false)'),main.index('stopService(new Intent(this,DnsVpn.class))',main.index('boolean saved=AutoStart.remember(this,false)')))
+        self.assertLess(main.index('boolean saved=AutoStart.remember(this,false)'),main.index('DnsVpn.stopNow(this)',main.index('boolean saved=AutoStart.remember(this,false)')))
+        stop=vpn.split('static boolean stopNow(Context context)',1)[1].split('static boolean lockdownNow()',1)[0]
+        self.assertLess(stop.index('service.stopping=true'),stop.index('service.closeTunnel()'))
+        self.assertLess(stop.index('service.closeTunnel()'),stop.index('context.stopService('))
+        self.assertIn('MAIN.removeCallbacks(service.recover)',stop)
+        self.assertIn('MAIN.removeCallbacks(service.resumePause)',stop)
+        self.assertIn('service.unwatchNetwork()',stop)
         start=main.split('private void startVpn(){',1)[1].split('private void maybeAskNotifications()',1)[0]
         self.assertLess(start.index('AutoStart.remember(this,true)'),start.index('deliverChoice()'))
         self.assertIn('AutoStart.pause(this)',main)
