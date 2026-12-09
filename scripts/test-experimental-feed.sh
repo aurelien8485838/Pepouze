@@ -12,6 +12,16 @@ java -cp "$out" fr.bloquepub.app.SecurityRenewalTest
 javac --release 17 -d "$out" "$src/SecurityChoiceCommand.java" tests/SecurityChoiceCommandTest.java
 java -cp "$out" fr.bloquepub.app.SecurityChoiceCommandTest
 
+# Host tests must never enable the debug-only Android recipe.
+mkdir -p "$out/generated/fr/bloquepub/app"
+cat > "$out/generated/fr/bloquepub/app/BuildConfig.java" <<'JAVA'
+package fr.bloquepub.app;
+final class BuildConfig {
+    static final boolean DEBUG = false;
+    static final boolean VPN_RECIPE_ROUTE = false;
+}
+JAVA
+javac --release 17 -d "$out" "$out/generated/fr/bloquepub/app/BuildConfig.java"
 # Compile Android-facing Rules against deliberately minimal host test doubles.
 # This checks integration logic, not Android SharedPreferences or crash durability.
 javac --release 17 -cp "$out" -d "$out" tests/host-android/android/content/*.java tests/host-android/android/content/res/*.java tests/host-android/android/util/*.java "$src"/{Rules,RuleStaging,ExceptionInput,AppExclusionFile,ProtectionPreferenceFile}.java tests/RulesPrestartTest.java tests/RulesSignedMaintenanceTest.java
