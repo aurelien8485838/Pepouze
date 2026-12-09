@@ -1,0 +1,21 @@
+# J2 — Revue d'admission DNS, 9 décembre 2026
+
+## Preuves techniques
+CI 162 (48255205202, b0a20b9c): 13/13, succès.
+CI 163 (48256443890, 4d40f8e8): 17/17, succès; Cloudflare 5/5, CleanBrowsing 8/8, routage moteur 4/4 (pannes injectées, secours HTTPS réel, absence de repli standard). Ne constitue pas une recette du tunnel VPN complet ni une mesure représentative de détection.
+
+## Revue documentaire
+Cloudflare : https://developers.cloudflare.com/1.1.1.1/infrastructure/network-operators/ (mise à jour 12 octobre 2026) décrit les clients DoH embarqués et le résolveur malware public. https://developers.cloudflare.com/1.1.1.1/privacy/public-dns-resolver/ pour les engagements de confidentialité.
+CleanBrowsing : https://cleanbrowsing.org/terms (janvier 2025), https://cleanbrowsing.org/privacy, https://cleanbrowsing.org/solutions/app-developers/ et https://cleanbrowsing.org/learn/configure-free-filtering consultés le 9 décembre 2026. Service public sans compte; données DNS agrégées anonymisées selon déclaration du fournisseur, pas de garantie de continuité. Programme partenaire payant avec comptes/API distinct du client DNS public. Gratuité d'une intégration distribuée à grande échelle non confirmée; ne pas assimiler absence d'interdiction explicite à autorisation garantie.
+Aucun abonnement ni engagement commercial. Pas de partenariat revendiqué.
+
+## Décision
+Maintenir les deux candidats et les verrous de production. Préparer qualification du tunnel sur APK debug uniquement; aucune dépendance au programme partenaire. La revue de politique doit précéder activation publique. Information utilisateur sur les deux opérateurs, transmission des noms DNS et limites de filtrage; pas de promesse de confidentialité absolue. En double panne, ne pas basculer silencieusement vers le profil standard.
+
+## Demande de clarification (non envoyée)
+To: support@cleanbrowsing.org
+Subject: Free public Security DNS in a free Android application
+We develop Pepouz, a free, no-account, no-advertising Android DNS filtering client. Each installation would connect directly to your public Security DoH endpoint as a secondary resolver, with no central proxy, resale, account provisioning, API access or commercial partnership claim. Is this use permitted under your free public resolver terms, including distribution to the general public? Are there usage limits, attribution or other conditions? We are not requesting a paid plan.
+
+## Portes restantes
+Politique d'exploitation, recette du tunnel et des transitions de mode, revue de livraison, droits et renouvellement Ads. Ne pas clôturer J2 sur les seules preuves de transport.
