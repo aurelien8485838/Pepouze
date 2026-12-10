@@ -192,6 +192,7 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
       grep -F "$marker" "evidence/ads-$phase-action.txt"
       if [ "$phase" = rejected ]; then
         grep -F ADS_REMOTE_ENVELOPE_RECEIVED "evidence/ads-$phase-action.txt"
+        grep -F ADS_SIGNATURE_REJECTED "evidence/ads-$phase-action.txt"
       fi
       if grep -Fq ADS_RECIPE_FAIL "evidence/ads-$phase-action.txt"; then exit 1; fi
     fi
