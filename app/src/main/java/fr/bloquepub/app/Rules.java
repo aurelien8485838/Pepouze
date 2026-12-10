@@ -61,11 +61,17 @@ final class Rules {
         if(!BuildConfig.DEBUG||!BuildConfig.VPN_RECIPE_ROUTE||SignedFeedBootstrap.configured())
             throw new IOException("Recipe disabled");
         runtime.renewAdvertising(true,(family,endpoint)->{
-            if(family!=SecurityFeedManifest.Family.ADVERTISING||!"https://recipe.invalid/ads.manifest".equals(endpoint))
+            String revision=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),
+                    "recipe-ads-revision.txt",40),java.nio.charset.StandardCharsets.US_ASCII);
+            if(family!=SecurityFeedManifest.Family.ADVERTISING||!revision.matches("[0-9a-f]{40}")||
+                    !("https://raw.githubusercontent.com/aurelien8485838/Pepouze/"+revision+"/tests/fixtures/j3-ads-rejected.manifest").equals(endpoint))
                 throw new IOException("Unexpected recipe manifest route");
-            byte[] data=ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
-            if(corrupt)data[0]^=1;
-            return data;
+            if(corrupt){
+                byte[] remote=SecurityFeedTransport.downloadManifest(family,endpoint,endpoint);
+                android.util.Log.i("PepouzVpnLifecycle","ADS_REMOTE_ENVELOPE_RECEIVED");
+                return remote;
+            }
+            return ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
         });
     }
     private static final ExceptionInput.Revision exceptionRevision=new ExceptionInput.Revision();
@@ -181,7 +187,7 @@ final class Rules {
             if(!revision.matches("[0-9a-f]{40}"))throw new IOException("Invalid recipe revision");
             SignedFeedBootstrap.Profile ads=new SignedFeedBootstrap.Profile("j2-recipe-ads",
                     "https://raw.githubusercontent.com/aurelien8485838/Pepouze/"+revision+"/tests/fixtures/j3-ads-renewal.txt",
-                    "https://recipe.invalid/ads.manifest",pin);
+                    "https://raw.githubusercontent.com/aurelien8485838/Pepouze/"+revision+"/tests/fixtures/j3-ads-rejected.manifest",pin);
             return SignedFeedBootstrap.create(new File(c.getFilesDir(),"j2-recipe-ads").toPath(),
                     name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c),
                     new SignedFeedBootstrap.Configuration(null,ads));
