@@ -202,9 +202,26 @@ jobs:
             echo "::warning::Maven SHA-256 metadata not yet approved; development build only"
           fi
           gradle --version > app/build/reports/security/gradle-version.txt
-          gradle --no-daemon --dependency-verification strict --console=plain buildEnvironment :app:buildEnvironment > app/build/reports/security/gradle-build-environment.txt
+          # Retry only explicit upstream throttling; preserve strict verification and fail closed.
+          gradle_report() {
+            local report="$1" attempt rc
+            shift
+            for attempt in 1 2 3; do
+              if gradle --no-daemon --dependency-verification strict --console=plain "$@" > "$report" 2>&1; then
+                return 0
+              else
+                rc=$?
+              fi
+              cat "$report" >&2
+              if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|Too Many Requests' "$report"; then
+                return "$rc"
+              fi
+              sleep "$((attempt * 60))"
+            done
+          }
+          gradle_report app/build/reports/security/gradle-build-environment.txt buildEnvironment :app:buildEnvironment
           for cfg in debugRuntimeClasspath releaseRuntimeClasspath; do
-            gradle --no-daemon --dependency-verification strict --console=plain :app:dependencies --configuration "$cfg" > "app/build/reports/security/$cfg.txt"
+            gradle_report "app/build/reports/security/$cfg.txt" :app:dependencies --configuration "$cfg"
           done
           python3 scripts/check-gradle-reports.py app/build/reports/security
           python3 scripts/generate-j2-recipe-ads.py
