@@ -71,7 +71,9 @@ final class Rules {
                 android.util.Log.i("PepouzVpnLifecycle","ADS_REMOTE_ENVELOPE_RECEIVED");
                 return remote;
             }
-            return ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
+            byte[] envelope=ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
+            android.util.Log.i("PepouzVpnLifecycle","ADS_LOCAL_SIGNED_ENVELOPE_RECEIVED");
+            return envelope;
         });
     }
     private static final ExceptionInput.Revision exceptionRevision=new ExceptionInput.Revision();
