@@ -54,18 +54,6 @@ public final class VpnRecipeActivity extends Activity {
             },"recipe-ads").start();
             return;
         }
-        if("renew-ads".equals(intent.getAction())){
-            new Thread(()->{
-                try{
-                    if(!DnsVpn.active)throw new java.io.IOException("VPN inactive");
-                    if(!Rules.maintainSigned(this,true))throw new java.io.IOException("Signed maintenance failed");
-                    if(!DnsVpn.active)throw new java.io.IOException("VPN stopped");
-                    android.util.Log.i("PepouzVpnLifecycle","ADS_MAINTENANCE_COMPLETED");
-                }catch(Exception e){android.util.Log.e("PepouzVpnLifecycle","ADS_MAINTENANCE_FAILED",e);}
-                finally{runOnUiThread(this::finish);}
-            },"recipe-renewal").start();
-            return;
-        }
         if("stop".equals(intent.getAction())){
             if(!AutoStart.remember(this,false)){status.setText("RECIPE_STOP_FAILED");return;}
             boolean delivered=DnsVpn.stopNow(this);

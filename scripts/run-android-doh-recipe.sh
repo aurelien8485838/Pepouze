@@ -225,4 +225,31 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
     echo "::error::VPN interface remains after stop"; exit 1
   fi
   echo PEPOUZ_VPN_LIFECYCLE_PASS | tee evidence/vpn-lifecycle.txt
+  # Recreate the application process and VPN, retaining only persisted authenticated state.
+  adb shell am force-stop "$pkg"
+  adb shell am force-stop "$pkg.test"
+  adb logcat -c
+  adb shell am start -W -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    if [ -n "$(vpn_id)" ]; then break; fi
+    sleep 2
+  done
+  test -n "$(vpn_id)"
+  adb shell am start -W -a renewed -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
+  for attempt in $(seq 1 90); do
+    adb logcat -d -s PepouzVpnProbe:I > evidence/ads-restart-packets.txt
+    if grep -Eq 'PEPOUZ_VPN_PACKETS_(PASS|FAIL)' evidence/ads-restart-packets.txt; then break; fi
+    sleep 2
+  done
+  cat evidence/ads-restart-packets.txt
+  grep -F PEPOUZ_VPN_PACKETS_PASS evidence/ads-restart-packets.txt
+  test "$(grep -c 'PASS .* example.net' evidence/ads-restart-packets.txt)" -eq 4
+  adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    adb shell ip addr > evidence/ads-restart-stopped.txt
+    if ! grep -Fq '10.231.0.1' evidence/ads-restart-stopped.txt; then break; fi
+    sleep 2
+  done
+  if grep -Fq '10.231.0.1' evidence/ads-restart-stopped.txt; then exit 1; fi
+  echo PEPOUZ_ADS_RESTART_PASS | tee evidence/ads-restart.txt
 fi
