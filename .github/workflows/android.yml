@@ -254,6 +254,7 @@ jobs:
             exit 1
           fi
           unzip -Z1 "$apk" | grep -Fx assets/recipe-ads-pin.txt
+          if unzip -Z1 "$apk" | grep -Fx assets/recipe-ads-next-manifest.txt; then exit 1; fi
           if unzip -Z1 "$release" | grep -E 'assets/(recipe-ads-|signed-advertising-)'; then
             echo "::error::Recipe-only trust in release"
             exit 1
@@ -277,6 +278,7 @@ jobs:
           path: |
             Pepouze-test.apk
             Pepouze-test.apk.sha256
+            recipe-ads-next-manifest.txt
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
       - name: Export Android Lint and security reports

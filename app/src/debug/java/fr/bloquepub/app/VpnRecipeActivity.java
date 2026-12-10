@@ -46,7 +46,7 @@ public final class VpnRecipeActivity extends Activity {
                             before.advertisingManifest.sequence()!=(corrupt?2L:1L))
                         throw new IllegalStateException("Unexpected initial advertising generation");
                     try{
-                        Rules.renewAdsRecipe(this,corrupt);
+                        Rules.renewAdsRecipe(this,corrupt,this::downloadRecipeManifest);
                         if(corrupt)throw new IllegalStateException("Invalid manifest accepted");
                         SecurityRulePublication.State after=Rules.current();
                         if(!after.advertisingActive()||after.advertisingManifest==null||
@@ -84,6 +84,25 @@ public final class VpnRecipeActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==42 && result==RESULT_OK)launch();
         else status.setText("RECIPE_CONSENT_DENIED");
+    }
+    // Debug-only, per-connection trust for the disposable CI loopback TLS server.
+    // No global trust manager, hostname override, or production endpoint changes.
+    private byte[] downloadRecipeManifest(SecurityFeedManifest.Family family,String endpoint)throws java.io.IOException{
+        try{
+            java.security.cert.Certificate certificate;
+            try(java.io.InputStream in=new java.io.FileInputStream(new java.io.File(getFilesDir(),"recipe-ads-tls.pem"))){
+                certificate=java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(in);
+            }
+            java.security.KeyStore trust=java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType());
+            trust.load(null,null);trust.setCertificateEntry("recipe",certificate);
+            javax.net.ssl.TrustManagerFactory tm=javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            tm.init(trust);
+            javax.net.ssl.SSLContext context=javax.net.ssl.SSLContext.getInstance("TLS");
+            context.init(null,tm.getTrustManagers(),null);
+            javax.net.ssl.HttpsURLConnection connection=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://127.0.0.1:18443/manifest").openConnection(java.net.Proxy.NO_PROXY);
+            connection.setSSLSocketFactory(context.getSocketFactory());
+            return SecurityFeedTransport.receiveManifest(family,connection,new Net.Budget(10000));
+        }catch(java.security.GeneralSecurityException e){throw new java.io.IOException("Recipe TLS trust setup failed",e);}
     }
     private void launch(){
         try{

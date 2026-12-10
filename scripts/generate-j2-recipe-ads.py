@@ -32,5 +32,7 @@ with tempfile.TemporaryDirectory() as tmp:
     next_message = f"pepouze.advertising-feed.v1\nj2-recipe-ads\n2\n{expires}\n{len(next_body)}\n{hashlib.sha256(next_body).hexdigest()}\n".encode("ascii")
     next_signature = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", str(key)], input=next_message)
     (out / "recipe-ads-next-body.txt").write_bytes(next_body)
-    (out / "recipe-ads-next-manifest.txt").write_bytes(next_message + next_signature.hex().encode("ascii") + b"\n")
+    # The next manifest is distributed to the CI server, never packaged in the APK.
+    (out / "recipe-ads-next-manifest.txt").unlink(missing_ok=True)
+    pathlib.Path("recipe-ads-next-manifest.txt").write_bytes(next_message + next_signature.hex().encode("ascii") + b"\n")
 print("J2 debug-only signed advertising fixture generated")

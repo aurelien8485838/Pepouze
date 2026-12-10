@@ -55,9 +55,9 @@ final class Rules {
         return new ChoiceView(actual,security,advertising,stable?publication:-1,stable);
     }
     static SecurityRulePublication.State current(){return runtime.current();}
-    // Debug recipe exercises the real signed renewal coordinator with packaged synthetic bytes.
+    // Debug recipe exercises the real signed renewal coordinator with synthetic HTTPS manifests.
     // No production trust or HTTPS behavior is changed.
-    static void renewAdsRecipe(Context c,boolean corrupt)throws IOException{
+    static void renewAdsRecipe(Context c,boolean corrupt,RuleRuntime.ManifestDownload valid)throws IOException{
         if(!BuildConfig.DEBUG||!BuildConfig.VPN_RECIPE_ROUTE||SignedFeedBootstrap.configured())
             throw new IOException("Recipe disabled");
         runtime.renewAdvertising(true,(family,endpoint)->{
@@ -77,8 +77,8 @@ final class Rules {
                 return SecurityManifestWire.encode(family,received.source,received.sequence,
                         System.currentTimeMillis()+3600000L,received.length,received.digest(),received.signature());
             }
-            byte[] envelope=ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
-            android.util.Log.i("PepouzVpnLifecycle","ADS_LOCAL_SIGNED_ENVELOPE_RECEIVED");
+            byte[] envelope=valid.fetch(family,endpoint);
+            android.util.Log.i("PepouzVpnLifecycle","ADS_TLS_SIGNED_ENVELOPE_RECEIVED");
             return envelope;
         });
     }

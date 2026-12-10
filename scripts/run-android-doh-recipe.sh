@@ -20,7 +20,8 @@ getent ahostsv4 security.cloudflare-dns.com > evidence/host-bootstrap.txt
 getent ahostsv4 doh.cleanbrowsing.org >> evidence/host-bootstrap.txt
 "$ANDROID_HOME/emulator/emulator" -avd pepouz-recipe -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -dns-server 1.1.1.1,8.8.8.8 -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
 emu_pid=$!
-trap 'status=$?; tail -100 evidence/emulator.log || true; adb devices -l || true; adb -s emulator-5554 emu kill || true; kill "$emu_pid" 2>/dev/null || true; exit "$status"' EXIT
+tls_pid=
+trap 'status=$?; if [ -n "$tls_pid" ]; then kill "$tls_pid" 2>/dev/null || true; fi; tail -100 evidence/emulator.log || true; adb devices -l || true; adb -s emulator-5554 emu kill || true; kill "$emu_pid" 2>/dev/null || true; exit "$status"' EXIT
 export ANDROID_SERIAL=emulator-5554
 for attempt in $(seq 1 120); do
   if ! kill -0 "$emu_pid" 2>/dev/null; then
@@ -86,6 +87,19 @@ fi
 sleep 5
 # Run in a normal foreground application UID, not instrumentation.
 pkg=fr.bloquepub.app.experimental
+# The signed next manifest was built with the same ephemeral signing key as the APK seed.
+# It is not in the APK. Serve it over real TLS on the disposable runner only.
+tls_dir=$(mktemp -d "$RUNNER_TEMP/pepouz-recipe-tls.XXXXXX")
+manifest=$(find recipe -name recipe-ads-next-manifest.txt -type f)
+test -s "$manifest"
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+  -addext subjectAltName=IP:127.0.0.1 -keyout "$tls_dir/key.pem" -out "$tls_dir/cert.pem" > /dev/null 2>&1
+python3 scripts/serve-j3-recipe-manifest.py "$manifest" "$tls_dir/cert.pem" "$tls_dir/key.pem" > evidence/recipe-tls-server.txt 2>&1 &
+tls_pid=$!
+curl --noproxy '*' --cacert "$tls_dir/cert.pem" --retry 5 --retry-connrefused --connect-timeout 2 --max-time 5 --fail --silent https://127.0.0.1:18443/manifest > "$tls_dir/check"
+cmp "$manifest" "$tls_dir/check"
+adb reverse tcp:18443 tcp:18443
+adb shell -T "run-as $pkg sh -c 'mkdir -p files; cat > files/recipe-ads-tls.pem'" < "$tls_dir/cert.pem"
 adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" rm -f files/doh-recipe.txt files/doh-recipe.tmp
 adb shell am start -W -n "$pkg/fr.bloquepub.app.DohRecipeActivity"
@@ -190,6 +204,9 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
       done
       cat "evidence/ads-$phase-action.txt"
       grep -F "$marker" "evidence/ads-$phase-action.txt"
+      if [ "$phase" = renewed ]; then
+        grep -F ADS_TLS_SIGNED_ENVELOPE_RECEIVED "evidence/ads-$phase-action.txt"
+      fi
       if [ "$phase" = rejected ]; then
         grep -F ADS_REMOTE_ENVELOPE_RECEIVED "evidence/ads-$phase-action.txt"
         grep -F ADS_SIGNATURE_REJECTED "evidence/ads-$phase-action.txt"
