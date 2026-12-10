@@ -25,7 +25,7 @@ class CandidateTest(unittest.TestCase):
         cls.addClassCleanup(cls.tmp.cleanup)
         cls.root = Path(cls.tmp.name)
         cls.psl = cls.root / "psl"
-        cls.psl.write_text("// ===BEGIN ICANN DOMAINS===\ncom\n// ===END ICANN DOMAINS===\n// ===BEGIN PRIVATE DOMAINS===\nexample.net\n// ===END PRIVATE DOMAINS===\n")
+        cls.psl.write_text("// ===BEGIN ICANN DOMAINS===\ncom\n*.ck\n// ===END ICANN DOMAINS===\n// ===BEGIN PRIVATE DOMAINS===\nexample.net\n// ===END PRIVATE DOMAINS===\n")
         cls.body = cls.root / "body"
         cls.body.write_bytes(b"pepouz:ads:scope:v1\ne:ads.example.com\n")
         cls.key = cls.root / "public.pem"
