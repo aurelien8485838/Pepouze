@@ -22,7 +22,13 @@ with tempfile.TemporaryDirectory() as tmp:
     (out / "signed-advertising-manifest.txt").write_bytes(message + signature.hex().encode("ascii") + b"\n")
     (out / "recipe-ads-pin.txt").write_text(hashlib.sha256(public).hexdigest(), encoding="ascii")
     # Keep both original rules and add a resolvable neutral domain solely for recipe proof.
-    next_body = body + b"e:example.net\n"
+    next_body = pathlib.Path("tests/fixtures/j3-ads-renewal.txt").read_bytes()
+    if next_body != body + b"e:example.net\n":
+        raise ValueError("Unexpected synthetic remote body")
+    revision = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+    if len(revision)!=40 or any(c not in "0123456789abcdef" for c in revision):
+        raise ValueError("Invalid checkout revision")
+    (out / "recipe-ads-revision.txt").write_text(revision,encoding="ascii")
     next_message = f"pepouze.advertising-feed.v1\nj2-recipe-ads\n2\n{expires}\n{len(next_body)}\n{hashlib.sha256(next_body).hexdigest()}\n".encode("ascii")
     next_signature = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", str(key)], input=next_message)
     (out / "recipe-ads-next-body.txt").write_bytes(next_body)

@@ -176,15 +176,15 @@ final class Rules {
         if(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE){
             String pin=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),
                     "recipe-ads-pin.txt",64),java.nio.charset.StandardCharsets.US_ASCII);
+            String revision=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),
+                    "recipe-ads-revision.txt",40),java.nio.charset.StandardCharsets.US_ASCII);
+            if(!revision.matches("[0-9a-f]{40}"))throw new IOException("Invalid recipe revision");
             SignedFeedBootstrap.Profile ads=new SignedFeedBootstrap.Profile("j2-recipe-ads",
-                    "https://recipe.invalid/ads.txt","https://recipe.invalid/ads.manifest",pin);
+                    "https://raw.githubusercontent.com/aurelien8485838/Pepouze/"+revision+"/tests/fixtures/j3-ads-renewal.txt",
+                    "https://recipe.invalid/ads.manifest",pin);
             return SignedFeedBootstrap.create(new File(c.getFilesDir(),"j2-recipe-ads").toPath(),
                     name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c),
-                    new SignedFeedBootstrap.Configuration(null,ads),(configured,requested,manifest)->{
-                        if(!ads.body.equals(configured)||!configured.equals(requested)||manifest.family()!=SecurityFeedManifest.Family.ADVERTISING)
-                            throw new IOException("Unexpected recipe route");
-                        return ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-body.txt",manifest.length());
-                    });
+                    new SignedFeedBootstrap.Configuration(null,ads));
         }
         return ExperimentalFeedBootstrap.create(
                 new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c));
