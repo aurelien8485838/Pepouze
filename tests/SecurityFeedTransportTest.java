@@ -83,6 +83,71 @@ public final class SecurityFeedTransportTest {
         Fake noFamily=new Fake(new byte[]{1});
         reject(()->SecurityFeedTransport.receiveManifest(null,noFamily,new Net.Budget(1000)));
         ok(noFamily.opens==0&&noFamily.disconnects==1);
+        // Actual TLS sockets, isolated trust store, no changes to global TLS defaults.
+        java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("pepouz-tls");
+        java.nio.file.Path store=dir.resolve("server.p12");
+        char[] password="test-only-password".toCharArray();
+        try {
+            Process keytool=new ProcessBuilder(System.getProperty("java.home")+"/bin/keytool",
+                    "-genkeypair","-alias","localhost","-keyalg","RSA","-keysize","2048",
+                    "-dname","CN=localhost","-ext","SAN=dns:localhost","-validity","2",
+                    "-storetype","PKCS12","-keystore",store.toString(),
+                    "-storepass",new String(password),"-keypass",new String(password)).redirectErrorStream(true).start();
+            byte[] output=keytool.getInputStream().readAllBytes();
+            if(keytool.waitFor()!=0)throw new IOException(new String(output));
+            KeyStore ks=KeyStore.getInstance("PKCS12");
+            try(InputStream in=java.nio.file.Files.newInputStream(store)){ks.load(in,password);}
+            javax.net.ssl.KeyManagerFactory km=javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm());
+            km.init(ks,password);
+            javax.net.ssl.SSLContext serverContext=javax.net.ssl.SSLContext.getInstance("TLS");
+            serverContext.init(km.getKeyManagers(),null,null);
+            KeyStore trust=KeyStore.getInstance("PKCS12");trust.load(null,null);
+            trust.setCertificateEntry("localhost",ks.getCertificate("localhost"));
+            javax.net.ssl.TrustManagerFactory tm=javax.net.ssl.TrustManagerFactory.getInstance(javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm());
+            tm.init(trust);
+            javax.net.ssl.SSLContext client=javax.net.ssl.SSLContext.getInstance("TLS");client.init(null,tm.getTrustManagers(),null);
+            com.sun.net.httpserver.HttpsServer server=com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"),0),0);
+            server.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(serverContext));
+            java.util.concurrent.atomic.AtomicReference<byte[]> envelope=new java.util.concurrent.atomic.AtomicReference<>();
+            server.createContext("/manifest",exchange->{
+                byte[] bytes=envelope.get();exchange.sendResponseHeaders(200,bytes.length);
+                try(OutputStream out=exchange.getResponseBody()){out.write(bytes);}finally{exchange.close();}
+            });
+            server.createContext("/body",exchange->{
+                exchange.sendResponseHeaders(200,body.length);
+                try(OutputStream out=exchange.getResponseBody()){out.write(body);}finally{exchange.close();}
+            });
+            server.start();
+            try {
+                String base="https://localhost:"+server.getAddress().getPort();
+                for(SecurityFeedManifest.Family family:SecurityFeedManifest.Family.values()){
+                    long now=System.currentTimeMillis(), expires=now+3600000;
+                    signer.initSign(key.getPrivate());
+                    signer.update(SecurityFeedManifest.canonical(family,"synthetic",2,expires,body.length,hash));
+                    byte[] signed=signer.sign();
+                    envelope.set(SecurityManifestWire.encode(family,"synthetic",2,expires,body.length,hash,signed));
+                    HttpsURLConnection c=(HttpsURLConnection)new URL(base+"/manifest").openConnection();
+                    c.setSSLSocketFactory(client.getSocketFactory());
+                    byte[] received=SecurityFeedTransport.receiveManifest(family,c,new Net.Budget(5000));
+                    SecurityManifestWire.Declaration d=SecurityManifestWire.decode(family,received);
+                    SecurityFeedManifest.requireFresh(d.expires,now);
+                    SecurityFeedManifest verified=SecurityFeedManifest.verify(family,"synthetic",key.getPublic(),1,now,d.source,d.sequence,d.expires,d.length,d.digest(),d.signature());
+                    HttpsURLConnection data=(HttpsURLConnection)new URL(base+"/body").openConnection();
+                    data.setSSLSocketFactory(client.getSocketFactory());
+                    ok(Arrays.equals(body,SecurityFeedTransport.receive(data,verified,new Net.Budget(5000))));
+                    reject(()->SecurityFeedManifest.verify(family,"synthetic",key.getPublic(),2,now,d.source,d.sequence,d.expires,d.length,d.digest(),d.signature()));
+                    signed[0]^=1;
+                    envelope.set(SecurityManifestWire.encode(family,"synthetic",3,expires,body.length,hash,signed));
+                    HttpsURLConnection bad=(HttpsURLConnection)new URL(base+"/manifest").openConnection();
+                    bad.setSSLSocketFactory(client.getSocketFactory());
+                    SecurityManifestWire.Declaration invalid=SecurityManifestWire.decode(family,SecurityFeedTransport.receiveManifest(family,bad,new Net.Budget(5000)));
+                    reject(()->SecurityFeedManifest.verify(family,"synthetic",key.getPublic(),2,now,invalid.source,invalid.sequence,invalid.expires,invalid.length,invalid.digest(),invalid.signature()));
+                }
+                HttpsURLConnection untrusted=(HttpsURLConnection)new URL(base+"/manifest").openConnection();
+                reject(()->SecurityFeedTransport.receiveManifest(SecurityFeedManifest.Family.ADVERTISING,untrusted,new Net.Budget(5000)));
+                System.out.println("REAL_TLS_SIGNED_BOTH_FAMILIES_PASS");
+            } finally {server.stop(0);}
+        } finally {java.nio.file.Files.deleteIfExists(store);java.nio.file.Files.deleteIfExists(dir);}
         System.out.println("SecurityFeedTransport: "+checks+" assertions OK");
     }
 }
