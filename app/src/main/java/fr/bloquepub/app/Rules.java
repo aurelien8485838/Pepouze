@@ -55,6 +55,19 @@ final class Rules {
         return new ChoiceView(actual,security,advertising,stable?publication:-1,stable);
     }
     static SecurityRulePublication.State current(){return runtime.current();}
+    // Debug recipe exercises the real signed renewal coordinator with packaged synthetic bytes.
+    // No production trust or HTTPS behavior is changed.
+    static void renewAdsRecipe(Context c,boolean corrupt)throws IOException{
+        if(!BuildConfig.DEBUG||!BuildConfig.VPN_RECIPE_ROUTE||SignedFeedBootstrap.configured())
+            throw new IOException("Recipe disabled");
+        runtime.renewAdvertising(true,(family,endpoint)->{
+            if(family!=SecurityFeedManifest.Family.ADVERTISING||!"https://recipe.invalid/ads.manifest".equals(endpoint))
+                throw new IOException("Unexpected recipe manifest route");
+            byte[] data=ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
+            if(corrupt)data[0]^=1;
+            return data;
+        });
+    }
     private static final ExceptionInput.Revision exceptionRevision=new ExceptionInput.Revision();
     static Object saveExceptions(Context c,String raw){
         synchronized(exceptionRevision){
@@ -167,7 +180,11 @@ final class Rules {
                     "https://recipe.invalid/ads.txt","https://recipe.invalid/ads.manifest",pin);
             return SignedFeedBootstrap.create(new File(c.getFilesDir(),"j2-recipe-ads").toPath(),
                     name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c),
-                    new SignedFeedBootstrap.Configuration(null,ads));
+                    new SignedFeedBootstrap.Configuration(null,ads),(configured,requested,manifest)->{
+                        if(!ads.body.equals(configured)||!configured.equals(requested)||manifest.family()!=SecurityFeedManifest.Family.ADVERTISING)
+                            throw new IOException("Unexpected recipe route");
+                        return ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-body.txt",manifest.length());
+                    });
         }
         return ExperimentalFeedBootstrap.create(
                 new File(c.getFilesDir(),"experimental-security").toPath(),name->c.getAssets().open(name),System::currentTimeMillis,securityRequested(c),advertisingRequested(c));

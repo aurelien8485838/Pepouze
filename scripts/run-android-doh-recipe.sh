@@ -177,6 +177,36 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
     test "$(vpn_id)" = "$original_vpn"
   done
   echo PEPOUZ_VPN_TRANSITIONS_PASS | tee evidence/vpn-transitions.txt
+  for phase in before-renew renewed rejected; do
+    if [ "$phase" != before-renew ]; then
+      action=renew-ads; marker=ADS_RENEW_PASS
+      if [ "$phase" = rejected ]; then action=reject-ads; marker=ADS_REJECT_PASS; fi
+      adb logcat -c
+      adb shell am start -W -a "$action" -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+      for attempt in $(seq 1 30); do
+        adb logcat -d -s PepouzVpnLifecycle:I > "evidence/ads-$phase-action.txt"
+        if grep -Eq 'ADS_(RENEW_PASS|REJECT_PASS|RECIPE_FAIL)' "evidence/ads-$phase-action.txt"; then break; fi
+        sleep 1
+      done
+      cat "evidence/ads-$phase-action.txt"
+      grep -F "$marker" "evidence/ads-$phase-action.txt"
+      if grep -Fq ADS_RECIPE_FAIL "evidence/ads-$phase-action.txt"; then exit 1; fi
+    fi
+    mode="$phase"; if [ "$phase" = rejected ]; then mode=renewed; fi
+    adb shell am force-stop "$pkg.test"
+    adb logcat -c
+    adb shell am start -W -a "$mode" -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
+    for attempt in $(seq 1 90); do
+      adb logcat -d -s PepouzVpnProbe:I > "evidence/ads-$phase-packets.txt"
+      if grep -Eq 'PEPOUZ_VPN_PACKETS_(PASS|FAIL)' "evidence/ads-$phase-packets.txt"; then break; fi
+      sleep 2
+    done
+    cat "evidence/ads-$phase-packets.txt"
+    grep -F PEPOUZ_VPN_PACKETS_PASS "evidence/ads-$phase-packets.txt"
+    test "$(grep -c 'PASS .* example.net' "evidence/ads-$phase-packets.txt")" -eq 4
+    test "$(vpn_id)" = "$original_vpn"
+  done
+  echo PEPOUZ_ADS_RENEWAL_PASS | tee evidence/ads-renewal.txt
   adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
   adb logcat -d -s PepouzVpnLifecycle:I > evidence/vpn-stop-request.txt
   cat evidence/vpn-stop-request.txt

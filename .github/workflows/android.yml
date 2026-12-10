@@ -227,7 +227,7 @@ jobs:
             exit 1
           fi
           unzip -Z1 "$apk" | grep -Fx assets/recipe-ads-pin.txt
-          if unzip -Z1 "$release" | grep -E 'assets/(recipe-ads-pin|signed-advertising-)'; then
+          if unzip -Z1 "$release" | grep -E 'assets/(recipe-ads-|signed-advertising-)'; then
             echo "::error::Recipe-only trust in release"
             exit 1
           fi

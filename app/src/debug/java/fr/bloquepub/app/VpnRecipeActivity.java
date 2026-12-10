@@ -36,6 +36,24 @@ public final class VpnRecipeActivity extends Activity {
             },"recipe-choice").start();
             return;
         }
+        if("renew-ads".equals(intent.getAction())||"reject-ads".equals(intent.getAction())){
+            final boolean corrupt="reject-ads".equals(intent.getAction());
+            new Thread(()->{
+                try{
+                    if(!DnsVpn.active)throw new IllegalStateException("VPN inactive");
+                    try{
+                        Rules.renewAdsRecipe(this,corrupt);
+                        if(corrupt)throw new IllegalStateException("Invalid manifest accepted");
+                        android.util.Log.i("PepouzVpnLifecycle","ADS_RENEW_PASS");
+                    }catch(java.io.IOException rejected){
+                        if(!corrupt)throw rejected;
+                        android.util.Log.i("PepouzVpnLifecycle","ADS_REJECT_PASS");
+                    }
+                }catch(Exception e){android.util.Log.e("PepouzVpnLifecycle","ADS_RECIPE_FAIL",e);}
+                finally{runOnUiThread(this::finish);}
+            },"recipe-ads").start();
+            return;
+        }
         if("stop".equals(intent.getAction())){
             if(!AutoStart.remember(this,false)){status.setText("RECIPE_STOP_FAILED");return;}
             boolean delivered=DnsVpn.stopNow(this);
