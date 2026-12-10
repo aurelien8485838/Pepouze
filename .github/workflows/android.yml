@@ -208,7 +208,15 @@ jobs:
           done
           python3 scripts/check-gradle-reports.py app/build/reports/security
           python3 scripts/generate-j2-recipe-ads.py
-          gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest -PpepouzVpnRecipe=true
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --dependency-verification strict --no-configuration-cache --console=plain :exportSecurityInventory :app:lintDebug :app:lintRelease :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest -PpepouzVpnRecipe=true > gradle-recipe.log 2>&1; then
+              cat gradle-recipe.log
+              break
+            fi
+            cat gradle-recipe.log
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|Too Many Requests' gradle-recipe.log; then exit 1; fi
+            sleep "$((attempt * 60))"
+          done
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -s "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 -v 4 "$apk" | tee app/build/reports/security/apk-alignment.txt
