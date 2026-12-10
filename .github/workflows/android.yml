@@ -187,6 +187,7 @@ jobs:
           python3 scripts/test-private-filter-tls.py
           python3 scripts/test-verify-filter-bundle.py
           python3 scripts/test-prepare-ads-distribution.py
+          python3 scripts/test-check-ads-https.py
           python3 scripts/test-ui-policy.py
           python3 scripts/test-qualify-security-feed.py
           python3 scripts/test-review-filter-candidate.py
