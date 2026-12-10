@@ -55,7 +55,8 @@ public final class VpnRecipeActivity extends Activity {
                             throw new IllegalStateException("New advertising generation not published");
                         android.util.Log.i("PepouzVpnLifecycle","ADS_RENEW_PASS");
                     }catch(java.io.IOException rejected){
-                        if(!corrupt)throw rejected;
+                        if(!corrupt||!"Invalid security manifest signature".equals(rejected.getMessage()))throw rejected;
+                        android.util.Log.i("PepouzVpnLifecycle","ADS_SIGNATURE_REJECTED");
                         SecurityRulePublication.State after=Rules.current();
                         if(!after.advertisingActive()||after.advertisingManifest==null||
                                 !before.advertisingManifest.sameRecord(after.advertisingManifest)||

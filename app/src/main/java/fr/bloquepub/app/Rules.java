@@ -68,8 +68,14 @@ final class Rules {
                 throw new IOException("Unexpected recipe manifest route");
             if(corrupt){
                 byte[] remote=SecurityFeedTransport.downloadManifest(family,endpoint,endpoint);
+                SecurityManifestWire.Declaration received=SecurityManifestWire.decode(family,remote);
+                if(received.sequence!=3L||received.expires!=1L||!received.source.equals("j2-recipe-ads"))
+                    throw new IOException("Unexpected remote rejection fixture");
                 android.util.Log.i("PepouzVpnLifecycle","ADS_REMOTE_ENVELOPE_RECEIVED");
-                return remote;
+                // Refresh only the synthetic declaration's expiry. Keep its remote signature
+                // intact: the coordinator must now reject the fresh, increasing record cryptographically.
+                return SecurityManifestWire.encode(family,received.source,received.sequence,
+                        System.currentTimeMillis()+3600000L,received.length,received.digest(),received.signature());
             }
             byte[] envelope=ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),"recipe-ads-next-manifest.txt",SecurityManifestWire.MAX_BYTES);
             android.util.Log.i("PepouzVpnLifecycle","ADS_LOCAL_SIGNED_ENVELOPE_RECEIVED");
