@@ -63,6 +63,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: rustup toolchain install 1.93.1 --profile minimal
+      - name: Validate physical-device evidence collector offline
+        run: python3 scripts/test-collect-j3-device.py
       - name: Resolve dependencies and test host
         working-directory: experimental/smoltcp
         run: |
