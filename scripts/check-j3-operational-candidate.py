@@ -14,7 +14,7 @@ def load(name):
     spec.loader.exec_module(mod)
     return mod
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("manifest", "body", "key", "psl", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
@@ -22,7 +22,7 @@ def main():
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--floor", required=True, type=int)
     parser.add_argument("--allow-network", required=True, action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     bundle = load("verify-filter-bundle")
     host = load("probe-security-host")
     if args.output.exists() or args.floor < 0:

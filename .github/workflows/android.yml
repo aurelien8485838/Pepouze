@@ -65,6 +65,8 @@ jobs:
       - run: rustup toolchain install 1.93.1 --profile minimal
       - name: Validate physical-device evidence collector offline
         run: python3 scripts/test-collect-j3-device.py
+      - name: Validate operational candidate gate offline
+        run: python3 scripts/test-check-j3-operational-candidate.py
       - name: Resolve dependencies and test host
         working-directory: experimental/smoltcp
         run: |
