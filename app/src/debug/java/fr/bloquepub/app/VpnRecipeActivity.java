@@ -41,12 +41,26 @@ public final class VpnRecipeActivity extends Activity {
             new Thread(()->{
                 try{
                     if(!DnsVpn.active)throw new IllegalStateException("VPN inactive");
+                    SecurityRulePublication.State before=Rules.current();
+                    if(!before.advertisingActive()||before.advertisingManifest==null||
+                            before.advertisingManifest.sequence()!=(corrupt?2L:1L))
+                        throw new IllegalStateException("Unexpected initial advertising generation");
                     try{
                         Rules.renewAdsRecipe(this,corrupt);
                         if(corrupt)throw new IllegalStateException("Invalid manifest accepted");
+                        SecurityRulePublication.State after=Rules.current();
+                        if(!after.advertisingActive()||after.advertisingManifest==null||
+                                after.advertisingManifest.sequence()!=2L||
+                                after.generation()==before.generation())
+                            throw new IllegalStateException("New advertising generation not published");
                         android.util.Log.i("PepouzVpnLifecycle","ADS_RENEW_PASS");
                     }catch(java.io.IOException rejected){
                         if(!corrupt)throw rejected;
+                        SecurityRulePublication.State after=Rules.current();
+                        if(!after.advertisingActive()||after.advertisingManifest==null||
+                                !before.advertisingManifest.sameRecord(after.advertisingManifest)||
+                                after.generation()!=before.generation())
+                            throw new IllegalStateException("Rejected renewal changed active rules",rejected);
                         android.util.Log.i("PepouzVpnLifecycle","ADS_REJECT_PASS");
                     }
                 }catch(Exception e){android.util.Log.e("PepouzVpnLifecycle","ADS_RECIPE_FAIL",e);}
