@@ -12,6 +12,8 @@ on:
       - app/src/main/java/fr/bloquepub/app/RuleParser.java
       - app/src/main/java/fr/bloquepub/app/SecurityDomainFeed.java
       - scripts/prepare-advertising-candidate.py
+      - scripts/acquire-j3-adaway.py
+      - scripts/test-acquire-j3-adaway.py
       - filter-lab/recovery.py
       - filter-lab/rehearsal_crypto.py
 permissions:
@@ -203,6 +205,32 @@ jobs:
               renewal = {'synthetic_delta_test':{'sequence':3,'removed':1,'added':1,'rollback_refused':True,'recovered':True,'upstream_change':False},'first_sha256':result['candidate_sha256'],'second_sha256':second_report['candidate_sha256'],'same_content':body==second_body,'accepted_sequences':[1,2],'corrupt_update_refused':True,'reopened_sequence':2,'expiry_refused':True,'trust':'ephemeral rehearsal keys only','admitted':False}
               (folder / 'renewal-review.json').write_text(json.dumps(renewal,indent=2),encoding='utf-8')
               print(json.dumps(renewal,ensure_ascii=True))
+          PY
+      - name: Qualify J3 local acquisition procedure against live source
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          psl="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")/lib/security/public_suffix_list.dat"
+          pin=$(sha256sum "$psl" | cut -d' ' -f1)
+          python3 scripts/acquire-j3-adaway.py --allow-network --psl "$psl" --psl-sha256 "$pin" --output "$work/candidate"
+          mkdir "$work/classes"
+          src=app/src/main/java/fr/bloquepub/app
+          javac --release 17 -encoding UTF-8 -d "$work/classes" "$src"/{RuleParser,FilterIndex,SecurityDomainFeed,ScopedAdvertisingFeed}.java tests/LiveAdvertisingCandidateTest.java
+          java -cp "$work/classes" fr.bloquepub.app.LiveAdvertisingCandidateTest "$work/candidate/candidate.txt" | tee "$work/java.txt"
+          python3 - "$work" <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          folder = root / 'candidate'
+          report = json.loads((folder / 'review.json').read_text())
+          assert not report['operational_approval'] and not report['redistribution_authorized']
+          for name, field in [('source.hosts','source_sha256'),('candidate.txt','candidate_sha256')]:
+              assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == report[field]
+          report['java_status'] = 'passed'
+          report['java_summary'] = (root / 'java.txt').read_text().strip()
+          report['psl_provenance'] = 'runner JDK; measured digest, not independently approved'
+          report['source_bytes_retained_in_artifact'] = False
+          pathlib.Path('j2-ads-evidence/j3-acquisition-review.json').write_text(json.dumps(report,indent=2,sort_keys=True))
           PY
       - name: Compare with independent earlier successful acquisition
         env:
