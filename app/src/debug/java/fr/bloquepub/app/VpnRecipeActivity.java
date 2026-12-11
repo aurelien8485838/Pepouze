@@ -24,6 +24,46 @@ public final class VpnRecipeActivity extends Activity {
         if(!BuildConfig.DEBUG || !BuildConfig.VPN_RECIPE_ROUTE || H4Admission.APPROVED_ROUTE){
             status.setText("RECIPE_DISABLED"); return;
         }
+        if("qualify-live-ads".equals(intent.getAction())){
+            new Thread(()->{
+                try{
+                    java.nio.file.Path input=getFilesDir().toPath().resolve("live-ads-input");
+                    byte[] der=java.nio.file.Files.readAllBytes(input.resolve("signed-advertising-public.der"));
+                    byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(der);
+                    StringBuilder pin=new StringBuilder();
+                    for(byte b:digest)pin.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+                    var profile=new SignedFeedBootstrap.Profile("j3-live-recipe",
+                            "https://example.invalid/body","https://example.invalid/manifest",pin.toString());
+                    var config=new SignedFeedBootstrap.Configuration(null,profile);
+                    java.nio.file.Path store=java.nio.file.Files.createTempDirectory(getFilesDir().toPath(),"live-ads-store-");
+                    var assets=(ExperimentalFeedBootstrap.Assets) name->java.nio.file.Files.newInputStream(input.resolve(name));
+                    var runtime=SignedFeedBootstrap.create(store,assets,System::currentTimeMillis,false,true,config);
+                    runtime.replaceBase(java.util.Collections.emptySet(),java.util.Collections.emptySet(),false,()->{});
+                    var active=runtime.current();
+                    if(!active.advertisingActive()||active.advertisingManifest==null||active.advertisingManifest.sequence()!=1)
+                        throw new IllegalStateException("Live candidate not authenticated");
+                    int positive=0;
+                    var lines=java.nio.file.Files.readAllLines(input.resolve("signed-advertising-domains.txt"),java.nio.charset.StandardCharsets.US_ASCII);
+                    if(lines.isEmpty()||!lines.get(0).equals(ScopedAdvertisingFeed.HEADER))throw new IllegalStateException("Unexpected corpus format");
+                    for(String line:lines.subList(1,lines.size())){
+                        if(!line.startsWith("e:")||!active.blocked(line.substring(2)))throw new IllegalStateException("Missing exact rule");
+                        positive++;
+                    }
+                    if(positive<1||active.blocked("example.com")||active.blocked("www.iana.org"))
+                        throw new IllegalStateException("Live candidate controls failed");
+                    runtime.setAdvertisingEnabled(false);
+                    if(runtime.current().blocked(lines.get(1).substring(2)))throw new IllegalStateException("Ads switch failed");
+                    runtime.setAdvertisingEnabled(true);
+                    var again=SignedFeedBootstrap.create(store,assets,System::currentTimeMillis,false,true,config);
+                    again.replaceBase(java.util.Collections.emptySet(),java.util.Collections.emptySet(),false,()->{});
+                    if(!again.current().advertisingActive()||!again.current().blocked(lines.get(1).substring(2)))
+                        throw new IllegalStateException("Live candidate persistence failed");
+                    android.util.Log.i("PepouzVpnLifecycle","LIVE_ADS_SIGNED_ANDROID_PASS rules="+positive);
+                }catch(Exception e){android.util.Log.e("PepouzVpnLifecycle","LIVE_ADS_SIGNED_ANDROID_FAIL",e);}
+                finally{runOnUiThread(this::finish);}
+            },"live-ads-recipe").start();
+            return;
+        }
         if("standard".equals(intent.getAction())||"protected".equals(intent.getAction())){
             final boolean enabled="protected".equals(intent.getAction());
             new Thread(()->{

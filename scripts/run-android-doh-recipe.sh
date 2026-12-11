@@ -100,6 +100,34 @@ curl --noproxy '*' --cacert "$tls_dir/cert.pem" --retry 5 --retry-connrefused --
 cmp "$manifest" "$tls_dir/check"
 adb reverse tcp:18443 tcp:18443
 adb shell -T "run-as $pkg sh -c 'mkdir -p files; cat > files/recipe-ads-tls.pem'" < "$tls_dir/cert.pem"
+# Acquire the real corpus inside this runner. Do not upload corpus or keys.
+live_dir=$(mktemp -d "$RUNNER_TEMP/pepouz-live-ads.XXXXXX")
+psl="$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")/lib/security/public_suffix_list.dat"
+pin=$(sha256sum "$psl" | cut -d' ' -f1)
+python3 scripts/acquire-j3-adaway.py --allow-network --psl "$psl" --psl-sha256 "$pin" --output "$live_dir/candidate" > evidence/live-ads-acquisition.json
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$live_dir/private.pem" >/dev/null 2>&1
+openssl pkey -in "$live_dir/private.pem" -pubout -out "$live_dir/public.pem"
+body_pin=$(sha256sum "$live_dir/candidate/candidate.txt" | cut -d' ' -f1)
+key_pin=$(sha256sum "$live_dir/public.pem" | cut -d' ' -f1)
+python3 scripts/prepare-ads-distribution.py --feed "$live_dir/candidate/candidate.txt" --private-key "$live_dir/private.pem" --public-key "$live_dir/public.pem" --psl "$psl" --psl-sha256 "$pin" --body-sha256 "$body_pin" --public-key-sha256 "$key_pin" --source j3-live-recipe --sequence 1 --floor 0 --expires-ms "$(( $(date +%s) * 1000 + 3600000 ))" --output "$live_dir/signed"
+rm -f "$live_dir/private.pem"
+adb shell run-as "$pkg" mkdir -p files/live-ads-input
+for file in signed-advertising-public.der signed-advertising-manifest.txt signed-advertising-domains.txt; do
+  adb shell -T "run-as $pkg sh -c 'cat > files/live-ads-input/$file'" < "$live_dir/signed/$file"
+done
+rm -rf "$live_dir"
+adb logcat -c
+adb shell am start -W -a qualify-live-ads -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+for attempt in $(seq 1 30); do
+  adb logcat -d -s PepouzVpnLifecycle:I > evidence/live-ads-signed-android.txt
+  if grep -Eq 'LIVE_ADS_SIGNED_ANDROID_(PASS|FAIL)' evidence/live-ads-signed-android.txt; then break; fi
+  sleep 1
+done
+cat evidence/live-ads-signed-android.txt
+expected_rules=$(python3 -c 'import json; print(json.load(open("evidence/live-ads-acquisition.json"))["conversion"]["candidate_domains"])')
+grep -F "LIVE_ADS_SIGNED_ANDROID_PASS rules=$expected_rules" evidence/live-ads-signed-android.txt
+if grep -Fq LIVE_ADS_SIGNED_ANDROID_FAIL evidence/live-ads-signed-android.txt; then exit 1; fi
+adb shell run-as "$pkg" rm -rf files/live-ads-input
 adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" rm -f files/doh-recipe.txt files/doh-recipe.tmp
 adb shell am start -W -n "$pkg/fr.bloquepub.app.DohRecipeActivity"
