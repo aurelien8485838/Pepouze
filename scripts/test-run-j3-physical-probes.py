@@ -16,6 +16,14 @@ class Verdict(unittest.TestCase):
         self.assertEqual(m.verdict("\n".join(r+[r[0],"PEPOUZ_VPN_PACKETS_PASS"])),(False,24))
     def test_failure(self):
         self.assertEqual(m.verdict("\n".join(self.records()+["PEPOUZ_VPN_PACKETS_PASS","PEPOUZ_VPN_PACKETS_FAIL"])),(False,24))
+    def test_latency(self):
+        rows=["I/PepouzVpnProbe( 123): LATENCY_US "+" ".join(x)+" 1250" for x in sorted(m.EXPECTED)]
+        report=m.latency("\n".join(rows))
+        self.assertEqual(len(report["local_ads"]["samples_us"]),16)
+        self.assertEqual(report["legitimate"]["median_us"],1250)
+        self.assertEqual(report["security_demo"]["max_us"],1250)
+        self.assertIsNone(m.latency("\n".join(rows[1:])))
+        self.assertIsNone(m.latency("\n".join(rows+[rows[0]])))
     def test_no_terminal(self):
         self.assertEqual(m.verdict("\n".join(self.records())),(False,24))
 if __name__=="__main__":unittest.main(verbosity=2)

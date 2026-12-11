@@ -37,6 +37,19 @@ def verdict(log):
     complete="PEPOUZ_VPN_PACKETS_PASS" in log
     return complete and not failed and len(records)==len(EXPECTED) and set(records)==EXPECTED,len(set(records)&EXPECTED)
 
+def latency(log):
+    records=re.findall(r"(?m)^I/PepouzVpnProbe\(\s*\d+\): LATENCY_US (\S+) (TCP|UDP) (\S+) (\d+)\s*$",log)
+    if len(records)!=len(EXPECTED) or {tuple(r[:3]) for r in records}!=EXPECTED:
+        return None
+    if any(int(r[3])>120000000 for r in records):
+        return None
+    groups={"legitimate":[],"security_demo":[],"local_ads":[]}
+    for _,_,name,value in records:
+        group="legitimate" if name==DOMAINS[0] else "security_demo" if name==DOMAINS[1] else "local_ads"
+        groups[group].append(int(value))
+    import statistics
+    return {k:{"samples_us":sorted(v),"median_us":statistics.median(v),"max_us":max(v)} for k,v in groups.items()}
+
 def qualify(a):
     dev=load("collect-j3-device")
     if a.output.exists() or not a.output.parent.is_dir() or ROOT.parent in a.output.resolve().parents:
@@ -70,7 +83,7 @@ def qualify(a):
     command("adb","shell","am","start","-W","-a","live-ads","-n",PROBE+"/fr.bloquepub.app.VpnProbeActivity")
     pid=dev.adb("shell","pidof",PROBE)
     if not re.fullmatch(r"\d+",pid):raise ValueError("probe PID unavailable")
-    passed=False; count=0
+    passed=False; count=0; log=""
     for attempt in range(90):
         log=command("adb","logcat","-d","--pid="+pid,"-v","brief","-s","PepouzVpnProbe:I").decode("utf-8","replace")
         passed,count=verdict(log)
@@ -78,10 +91,11 @@ def qualify(a):
         time.sleep(2)
     if dev.installed_apk_hash(PKG)!=a.apk_sha256 or dev.installed_apk_hash(PROBE)!=a.probe_sha256:
         raise ValueError("APK changed during probes")
-    result={"schema":"pepouz-physical-probes-v1","apk_sha256":a.apk_sha256,
+    timing=latency(log) if passed else None
+    result={"schema":"pepouz-physical-probes-v2","latency_us":timing,"apk_sha256":a.apk_sha256,
             "probe_sha256":a.probe_sha256,"candidate_sha256":setup["candidate_sha256"],
             "passed":count,"expected":len(EXPECTED),"status":"FIXED_PROBES_PASS" if passed else "INCONCLUSIVE_OR_FAILED",
-            "operational_approval":False,"unverified":["representative efficacy","battery","latency","accessibility","long-term stability"]}
+            "operational_approval":False,"unverified":["representative efficacy","battery","representative latency","accessibility","long-term stability"]}
     with a.output.open("x",encoding="utf-8") as out:json.dump(result,out,indent=2,sort_keys=True)
     return passed
 
