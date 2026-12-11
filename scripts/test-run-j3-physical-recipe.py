@@ -18,7 +18,7 @@ class RecipeTests(unittest.TestCase):
         for n in ("apk","probe_apk","psl"):
             path=getattr(self.a,n)
             path.write_bytes(n.encode())
-            setattr(self.a,n+"_sha256",m.sha(path))
+            setattr(self.a,("probe" if n=="probe_apk" else n)+"_sha256",m.sha(path))
         self.calls=[]
         self.valid_latency=True
         def run(script,*args):
