@@ -85,7 +85,15 @@ final class DohRecipe {
             try{
                 byte[] q=query("blocked.quad9.net",type);
                 byte[] a=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,true);
+                // The demonstration hostname may be NXDOMAIN on ordinary resolvers
+                // too. Keep it as a transport control, but do not count it as a
+                // policy differential without a positive unfiltered response.
                 byte[] b=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                report.append("Quad9 differential type=").append(type)
+                      .append(" protected_rcode=").append(a[3]&15)
+                      .append(" protected_answers=").append(((a[6]&255)<<8)|(a[7]&255))
+                      .append(" control_rcode=").append(b[3]&15)
+                      .append(" control_answers=").append(((b[6]&255)<<8)|(b[7]&255)).append('\n');
                 if((a[3]&15)!=3||a[6]!=0||a[7]!=0||(b[3]&15)!=0||((b[6]&255)<<8|(b[7]&255))==0)
                     throw new java.io.IOException("differential not demonstrated");
                 quadProtection++;
