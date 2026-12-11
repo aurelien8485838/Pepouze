@@ -11,3 +11,13 @@ py -3 scripts/install-j3-device-recipe.py --apk "C:\Test\Pepouze-test.apk" --apk
 Le corpus est acquis directement depuis AdAway ; clé temporaire détruite, signature valable sept jours, transfert exact dans les fichiers privés du paquet expérimental. Aucune publication, aucune clé officielle, aucun consentement VPN automatisé. Le rapport INSTALLED_NOT_QUALIFIED ne prouve pas l'efficacité. En cas d'échec après installation, le paquet expérimental peut rester installé ; ne pas effacer d'autres applications.
 
 Démarrage explicite : `adb shell am start -n fr.bloquepub.app.experimental/fr.bloquepub.app.VpnRecipeActivity`. Accepter manuellement la boîte de consentement Android. Arrêt : `adb shell am start -a stop -n fr.bloquepub.app.experimental/fr.bloquepub.app.VpnRecipeActivity`. Collecte : script collect-j3-device.py avec le même SHA256. La recette complète nécessite encore des sondes indépendantes et mesures physiques. Aucune admission opérationnelle.
+
+## Parcours unifié Windows/Linux
+
+Utiliser les deux APK issus de la même CI, à partir de CI253 (https://github.com/aurelien8485838/Pepouze/actions/runs/48844697410). Vérifier l'archive et le SHA256 de l'APK principal auprès des preuves CI ; calculer le SHA256 de l'APK de sondes extrait de l'archive authentifiée. Ne pas confondre empreinte mesurée et approbation indépendante.
+
+```powershell
+py -3 scripts/run-j3-physical-recipe.py --apk C:\Test\Pepouze-test.apk --apk-sha256 SHA256_APK --probe-apk C:\Test\app-debug-androidTest.apk --probe-sha256 SHA256_PROBE --psl C:\Test\public_suffix_list.dat --psl-sha256 SHA256_PSL --output C:\Test\recette-01 --consent-physical-recipe
+```
+
+L'opérateur démarre explicitement le VPN, accepte la boîte Android et confirme READY. Le script ne désinstalle rien et n'efface pas logcat. Trois rapports et un index SHA256 sont produits, y compris un index INCOMPLETE si une étape échoue. Arrêter manuellement le VPN après l'essai. Les sondes fixes et observations ne valent pas qualification représentative ni admission de production.

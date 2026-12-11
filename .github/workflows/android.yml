@@ -69,6 +69,8 @@ jobs:
         run: python3 scripts/test-install-j3-device-recipe.py
       - name: Physical probe evidence parser (offline)
         run: python3 scripts/test-run-j3-physical-probes.py
+      - name: Unified physical recipe operator workflow (offline)
+        run: python3 scripts/test-run-j3-physical-recipe.py
       - name: Validate operational candidate gate offline
         run: python3 scripts/test-check-j3-operational-candidate.py
       - name: Validate local AdAway acquisition package offline
