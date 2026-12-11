@@ -126,8 +126,16 @@ abstract class SecurityDiagnosticActivity extends Activity {
             java.util.List<android.content.ComponentName> active=manager.getActiveAdmins();
             return active!=null&&!active.isEmpty();
         });
+        Integer accessibilityCount=DeviceSecurityCheck.observe(()->{
+            android.view.accessibility.AccessibilityManager manager=getSystemService(android.view.accessibility.AccessibilityManager.class);
+            if(manager==null)return null;
+            java.util.List<android.accessibilityservice.AccessibilityServiceInfo> active=
+                    manager.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK);
+            return active==null?null:active.size();
+        });
+        Integer usbDebugging=DeviceSecurityCheck.observe(()->Settings.Global.getInt(getContentResolver(),Settings.Global.ADB_ENABLED,-1));
         String report=DeviceSecurityCheck.report(secure,Build.VERSION.SECURITY_PATCH,
-                DeviceSecurityCheck.observe(java.time.LocalDate::now),encryption,admins);
+                DeviceSecurityCheck.observe(java.time.LocalDate::now),encryption,admins,accessibilityCount,usbDebugging);
         new AlertDialog.Builder(this).setTitle("Bilan de sécurité Android").setMessage(report)
                 .setPositiveButton("Fermer",null)
                 .setNegativeButton("Applications visibles",(dialog,which)->visiblePermissions())

@@ -47,18 +47,39 @@ final class DeviceSecurityCheck {
         return present ? new Finding(State.REVIEW, "Au moins un administrateur actif signalé. Vérifiez son rôle ; une gestion professionnelle peut être légitime.")
                 : new Finding(State.OBSERVED, "Aucun administrateur actif signalé pour cet utilisateur. Ce constat ne couvre pas tous les profils.");
     }
+    static Finding accessibility(Integer enabled) {
+        if (enabled == null || enabled < 0)
+            return new Finding(State.UNKNOWN, "Services d’accessibilité non vérifiables. Consultez les paramètres Android.");
+        if (enabled == 0)
+            return new Finding(State.OBSERVED, "Aucun service d’accessibilité activé signalé pour cet utilisateur.");
+        return new Finding(State.REVIEW, enabled + " service(s) d’accessibilité activé(s). Vérifiez que vous les reconnaissez. "
+                + "Ces services peuvent être indispensables aux personnes en situation de handicap ; ne les désactivez pas sans raison.");
+    }
+    static Finding usbDebugging(Integer setting) {
+        if (setting == null || (setting != 0 && setting != 1))
+            return new Finding(State.UNKNOWN, "État du débogage USB non vérifiable.");
+        return setting == 1
+                ? new Finding(State.REVIEW, "Débogage USB signalé activé. Désactivez-le si vous n’en avez pas besoin.")
+                : new Finding(State.OBSERVED, "Débogage USB signalé désactivé.");
+    }
     private static String line(String label, Finding finding) {
         String state = finding.state == State.OBSERVED ? "Observé" : finding.state == State.REVIEW ? "À vérifier" : "Indéterminé";
         return label + " — " + state + " : " + finding.detail;
     }
     static String report(Boolean secure, String date, LocalDate today, Integer encryptionStatus, Boolean administratorsPresent) {
-        return "Pépouz' — bilan de sécurité Android (format 1)\n"
+        return report(secure,date,today,encryptionStatus,administratorsPresent,null,null);
+    }
+    static String report(Boolean secure, String date, LocalDate today, Integer encryptionStatus,
+                         Boolean administratorsPresent, Integer accessibilityCount, Integer usbDebuggingState) {
+        return "Pépouz' — bilan de sécurité Android (format 2)\n"
                 + "Observations locales — pas une analyse antivirus.\n\n"
                 + line("Verrouillage", lock(secure)) + "\n\n"
                 + line("Correctifs", patch(date, today)) + "\n\n"
                 + line("Chiffrement", encryption(encryptionStatus)) + "\n\n"
-                + line("Administration", administrators(administratorsPresent))
-                + "\n\nContrôles manuels : vérifiez les applications autorisées à installer des APK, les services d’accessibilité, les superpositions, les administrateurs, les applications par défaut et le débogage USB dans les paramètres Android."
+                + line("Administration", administrators(administratorsPresent)) + "\n\n"
+                + line("Accessibilité", accessibility(accessibilityCount)) + "\n\n"
+                + line("Débogage USB", usbDebugging(usbDebuggingState))
+                + "\n\nContrôles manuels : vérifiez les applications autorisées à installer des APK, les superpositions, les administrateurs et les applications par défaut dans les paramètres Android."
                 + "\n\nAucun de ces indices ne prouve une infection. Périmètre limité aux informations accessibles au moment de la collecte.\n";
     }
     private static Finding unknownPatch() { return new Finding(State.UNKNOWN, "Date du correctif ou horloge non exploitable. Vérifiez les mises à jour dans Android."); }
