@@ -180,6 +180,15 @@ final class Rules {
     }
     /** Caller holds Rules.class: first publication, including a scheduled refresh,
      * must use the recorded choices rather than the ordinary placeholder runtime. */
+    // Hash only the disposable recipe anchor; propagate failure to the caller.
+    private static String recipeAnchorPin(byte[] der)throws IOException{
+        StringBuilder hex=new StringBuilder();
+        try{
+            for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(der))
+                hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+        }catch(java.security.GeneralSecurityException e){throw new IOException(e);}
+        return hex.toString();
+    }
     private static RuleRuntime runtimeForPublication(Context c)throws IOException{
         if(experimentalInitialized)return runtime;
         // Only a reviewed build-time configuration can select the operational signed path.
@@ -192,13 +201,9 @@ final class Rules {
             if(new File(live,"vpn-recipe-enabled").isFile()){
                 byte[] der=ExperimentalFeedBootstrap.read(name->new java.io.FileInputStream(new File(live,name)),
                         "signed-advertising-public.der",1024);
-                StringBuilder hex=new StringBuilder();
-                try{
-                    for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(der))
-                        hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-                }catch(java.security.GeneralSecurityException e){throw new IOException(e);}
+                String pin=recipeAnchorPin(der);
                 SignedFeedBootstrap.Profile profile=new SignedFeedBootstrap.Profile("j3-live-recipe",
-                        "https://example.invalid/body","https://example.invalid/manifest",hex.toString());
+                        "https://example.invalid/body","https://example.invalid/manifest",pin);
                 return SignedFeedBootstrap.create(new File(c.getFilesDir(),"live-ads-vpn-store").toPath(),
                         name->new java.io.FileInputStream(new File(live,name)),System::currentTimeMillis,
                         securityRequested(c),advertisingRequested(c),new SignedFeedBootstrap.Configuration(null,profile));
