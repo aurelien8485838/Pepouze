@@ -22,6 +22,8 @@ def main(argv=None):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--floor", required=True, type=int)
     parser.add_argument("--allow-network", required=True, action="store_true")
+    parser.add_argument("--allow-short-cache-candidate", action="store_true",
+                        help="Technical candidate only: max-age <=300, Age still zero")
     args = parser.parse_args(argv)
     bundle = load("verify-filter-bundle")
     host = load("probe-security-host")
@@ -40,14 +42,19 @@ def main(argv=None):
                 (manifest, body, key, args.source, args.floor, args.key_sha256, args.body_sha256),
                 psl, args.psl_sha256, time.time_ns() // 1000000)["advertising"]
         result = verify()
-        if host.fetch(args.manifest_url, 2048) != manifest.read_bytes():
+        def fetch(url, limit):
+            if args.allow_short_cache_candidate:
+                return host.fetch(url, limit, allow_short_cache=True)
+            return host.fetch(url, limit)
+        if fetch(args.manifest_url, 2048) != manifest.read_bytes():
             raise ValueError("remote manifest differs from reviewed candidate")
-        if host.fetch(args.body_url, 4194304) != body.read_bytes():
+        if fetch(args.body_url, 4194304) != body.read_bytes():
             raise ValueError("remote body differs from reviewed candidate")
         if verify() != result:
             raise ValueError("candidate changed during verification")
         report = {"schema": "pepouz-j3-operational-candidate-v1",
                   "technical_checks": "passed", "operational_approval": False,
+                  "hosting_policy": "short-cache-candidate-age-zero" if args.allow_short_cache_candidate else "strict-no-store",
                   "source": args.source, "advertising": result,
                   "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
                   "body_url": args.body_url, "manifest_url": args.manifest_url,

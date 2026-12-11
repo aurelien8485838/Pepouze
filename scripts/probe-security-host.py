@@ -29,7 +29,28 @@ def endpoint(url):
     return p.hostname, p.path
 
 
-def fetch(url, limit, connect=http.client.HTTPSConnection):
+def cache_policy(cache, allow_short_cache=False):
+    if cache is None:
+        raise ValueError('missing cache policy')
+    directives = [x.strip().lower() for x in cache.split(',')]
+    if len(set(directives)) != len(directives):
+        raise ValueError('duplicate cache directive')
+    if 'no-store' in directives:
+        return
+    if not allow_short_cache:
+        raise ValueError('no-store required for hosting qualification')
+    # Candidate only: limited freshness, never permission to use a cached
+    # positive-Age response. Disallow shared-cache overrides and stale serving.
+    ages = [x for x in directives if x.startswith('max-age=')]
+    if len(ages) != 1 or not re.fullmatch(r'max-age=[0-9]{1,3}', ages[0]) or int(ages[0][8:]) > 300:
+        raise ValueError('candidate cache exceeds 300 seconds')
+    if any(x not in ('public', 'private', 'no-cache', 'must-revalidate', ages[0]) for x in directives):
+        raise ValueError('unsupported cache directive')
+    if 'public' in directives and 'private' in directives:
+        raise ValueError('conflicting cache policy')
+
+
+def fetch(url, limit, connect=http.client.HTTPSConnection, *, allow_short_cache=False):
     host, path = endpoint(url)
     c = connect(host, 443, timeout=7, context=ssl.create_default_context())
     try:
@@ -51,8 +72,7 @@ def fetch(url, limit, connect=http.client.HTTPSConnection):
             raise ValueError('stale or invalid age')
         if encoding not in (None, 'identity'):
             raise ValueError('encoded response')
-        if cache is None or 'no-store' not in [x.strip().lower() for x in cache.split(',')]:
-            raise ValueError('no-store required for hosting qualification')
+        cache_policy(cache, allow_short_cache)
         if length is not None and (not re.fullmatch('[0-9]{1,10}', length) or not 0 < int(length) <= limit):
             raise ValueError('invalid length')
         deadline = time.monotonic() + 30

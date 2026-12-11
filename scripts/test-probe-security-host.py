@@ -18,9 +18,9 @@ class Connection:
     def close(self): self.closed=True
 
 class ProbeTest(unittest.TestCase):
-    def check(self,status=200,headers=None,data=b'abc',limit=3):
+    def check(self,status=200,headers=None,data=b'abc',limit=3,short=False):
         c=Connection(Response(status,headers if headers is not None else [('Cache-Control','no-store')],data))
-        try: return p.fetch('https://example.test/feed',limit,lambda *a,**kw:c)
+        try: return p.fetch('https://example.test/feed',limit,lambda *a,**kw:c,allow_short_cache=short)
         finally: self.assertTrue(c.closed)
     def test_valid(self): self.assertEqual(self.check(),b'abc')
     def test_zero_age(self): self.assertEqual(self.check(headers=[('Cache-Control','no-store'),('Age','00'),('Content-Length','3')]),b'abc')
@@ -34,6 +34,17 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(ValueError): self.check(headers=[('Cache-Control','no-store'),('Content-Encoding','gzip')])
     def test_cache(self):
         with self.assertRaises(ValueError): self.check(headers=[])
+    def test_short_cache_explicit_only(self):
+        headers=[('Cache-Control','max-age=300'),('Age','0')]
+        self.assertEqual(self.check(headers=headers,short=True),b'abc')
+        with self.assertRaises(ValueError): self.check(headers=headers)
+    def test_short_cache_stale_rejected(self):
+        with self.assertRaises(ValueError):
+            self.check(headers=[('Cache-Control','max-age=300'),('Age','1')],short=True)
+    def test_short_cache_unsafe_directives(self):
+        for policy in ('max-age=301','max-age=0, stale-if-error=3600','max-age=300, s-maxage=500','max-age=300, max-age=1','max-age=300, public, private','max-age=-1'):
+            with self.subTest(policy=policy),self.assertRaises(ValueError):
+                self.check(headers=[('Cache-Control',policy)],short=True)
     def test_oversize(self):
         with self.assertRaises(ValueError): self.check(data=b'abcd')
     def test_truncated(self):
