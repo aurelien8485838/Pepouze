@@ -19,8 +19,10 @@ class SigningPlanTest(unittest.TestCase):
         a=self.reserve(); b=self.reserve(floor=0); c=self.reserve(floor=40)
         self.assertEqual([a['sequence'],b['sequence'],c['sequence']],[11,12,41]); self.assertFalse(a['admissible']); self.assertEqual(a['signature'],'forbidden')
     def test_invalid_inputs(self):
-        for args in [dict(digest='0'*64),dict(family='security'),dict(expires=fixtures.NOW),dict(expires='2026-12-15T12:00:00Z'),dict(source='bad\nsource'),dict(now='2026-12-06T12:00:00Z'),dict(floor=-1)]:
+        for args in [dict(digest='0'*64),dict(family='security'),dict(expires=fixtures.NOW),dict(expires='2027-01-08T12:00:00Z'),dict(source='bad\nsource'),dict(now='2026-12-06T12:00:00Z'),dict(floor=-1)]:
             with self.subTest(args=args), self.assertRaises(ValueError): self.reserve(**args)
+    def test_ads_valid_beyond_seven_days(self):
+        self.assertEqual(self.reserve(expires='2026-12-15T12:00:00Z')['sequence'],11)
     def test_substitution(self):
         buf=io.BytesIO()
         with zipfile.ZipFile(io.BytesIO(self.bundle)) as src,zipfile.ZipFile(buf,'w') as dst:
