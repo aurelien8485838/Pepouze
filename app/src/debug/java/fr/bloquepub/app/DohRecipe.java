@@ -27,6 +27,23 @@ final class DohRecipe {
         for(int i=0;i<4;i++)if((r[p+12+i]&255)!=address[i])return false;
         return true;
     }
+    // Only fixed demonstration traffic: classify failures without recording URLs,
+    // response bodies, certificate subjects or arbitrary exception messages.
+    private static String quadDiagnostic(Exception e){
+        if(e instanceof Net.HttpStatusException)return "HTTP_"+((Net.HttpStatusException)e).status;
+        if(e instanceof javax.net.ssl.SSLException)return "TLS_"+e.getClass().getSimpleName();
+        if(e instanceof java.net.UnknownHostException)return "BOOTSTRAP_DNS";
+        if(e instanceof java.net.SocketTimeoutException)return "TIMEOUT";
+        if(e instanceof java.net.ConnectException)return "CONNECT";
+        String message=e.getMessage();
+        if("Type DNS invalide".equals(message))return "MIME";
+        if("Réponse HTTP vieillie non acceptée".equals(message))return "HTTP_AGE";
+        if("Réponse DNS invalide".equals(message))return "DNS_WIRE";
+        if("no positive answer".equals(message))return "NO_POSITIVE_ANSWER";
+        if("differential not demonstrated".equals(message))return "POLICY_DIFFERENTIAL";
+        if("failover verification failed".equals(message))return "FAILOVER_POLICY";
+        return e.getClass().getSimpleName();
+    }
     static String run(android.content.Context target){
         StringBuilder report=new StringBuilder();
         // Diagnostics for the fixed test endpoints only. No user identifiers,
@@ -40,7 +57,7 @@ final class DohRecipe {
                   .append(" internet=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))
                   .append(" validated=").append(caps!=null&&caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)).append('\n');
         }catch(Exception e){report.append("network diagnostic ").append(e.getClass().getSimpleName()).append('\n');}
-        for(String host:new String[]{"security.cloudflare-dns.com","doh.cleanbrowsing.org"}){
+        for(String host:new String[]{"security.cloudflare-dns.com","doh.cleanbrowsing.org","dns.quad9.net"}){
             try{
                 report.append("bootstrap ").append(host).append(" addresses=")
                       .append(java.net.InetAddress.getAllByName(host).length).append('\n');
@@ -58,7 +75,7 @@ final class DohRecipe {
                         throw new java.io.IOException("no positive answer");
                     quadBenign++;
                     report.append("PASS");
-                }catch(Exception e){report.append("FAIL ").append(e.getClass().getSimpleName());}
+                }catch(Exception e){report.append("FAIL ").append(quadDiagnostic(e));}
                 report.append(" Quad9 benign ").append(name).append(" type=").append(type).append('\n');
             }
         }
@@ -73,7 +90,7 @@ final class DohRecipe {
                     throw new java.io.IOException("differential not demonstrated");
                 quadProtection++;
                 report.append("PASS");
-            }catch(Exception e){report.append("INCONCLUSIVE ").append(e.getClass().getSimpleName());}
+            }catch(Exception e){report.append("INCONCLUSIVE ").append(quadDiagnostic(e));}
             report.append(" Quad9 protection type=").append(type).append('\n');
         }
         for(String name:new String[]{"example.com","blocked.quad9.net"}){
@@ -92,7 +109,7 @@ final class DohRecipe {
                     throw new java.io.IOException("failover verification failed");
                 quadRouting++;
                 report.append("PASS Quad9 real failover ").append(name).append('\n');
-            }catch(Exception e){report.append("FAIL Quad9 failover ").append(e.getClass().getSimpleName()).append('\n');}
+            }catch(Exception e){report.append("FAIL Quad9 failover ").append(quadDiagnostic(e)).append('\n');}
         }
         try{
             byte[] q=query("example.com",1);
@@ -107,7 +124,7 @@ final class DohRecipe {
                 throw new java.io.IOException("unexpected fallback");
             quadRouting++;
             report.append("PASS Quad9 dual outage; no unfiltered route\n");
-        }catch(Exception e){report.append("FAIL Quad9 dual outage ").append(e.getClass().getSimpleName()).append('\n');}
+        }catch(Exception e){report.append("FAIL Quad9 dual outage ").append(quadDiagnostic(e)).append('\n');}
         try{
             byte[] q=query("malware.testcategory.com",1);
             java.util.List<String> calls=new java.util.ArrayList<>();
@@ -120,7 +137,7 @@ final class DohRecipe {
                 throw new java.io.IOException("policy response not preserved");
             quadRouting++;
             report.append("PASS Cloudflare policy preserved in Quad9 candidate\n");
-        }catch(Exception e){report.append("FAIL Quad9 policy route ").append(e.getClass().getSimpleName()).append('\n');}
+        }catch(Exception e){report.append("FAIL Quad9 policy route ").append(quadDiagnostic(e)).append('\n');}
         report.append("Quad9 benign=").append(quadBenign).append("/4 protection=").append(quadProtection).append("/2 routing=").append(quadRouting).append("/4\n");
         if(quadBenign==4&&quadProtection==2&&quadRouting==4)report.append("PEPOUZ_QUAD9_CANDIDATE_PASS\n");
         else report.append("PEPOUZ_QUAD9_CANDIDATE_INCONCLUSIVE\n");
