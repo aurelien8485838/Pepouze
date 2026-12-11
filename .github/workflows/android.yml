@@ -281,6 +281,11 @@ jobs:
           test "$(stat -c %s "$release")" -lt 5242880
           cp "$apk" Pepouze-test.apk
           sha256sum Pepouze-test.apk > Pepouze-test.apk.sha256
+          probe=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          test -s "$probe"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$probe"
+          sha256sum "$probe" > Pepouze-probe.apk.sha256
+          git rev-parse HEAD > Pepouze-recipe-commit.txt
           git rev-parse HEAD > app/build/reports/security/apk-commit.txt
           stat -c %s Pepouze-test.apk > app/build/reports/security/apk-size-bytes.txt
           cp Pepouze-test.apk.sha256 app/build/reports/security/apk-sha256.txt
@@ -294,6 +299,8 @@ jobs:
           path: |
             Pepouze-test.apk
             Pepouze-test.apk.sha256
+            Pepouze-probe.apk.sha256
+            Pepouze-recipe-commit.txt
             recipe-ads-next-manifest.txt
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error

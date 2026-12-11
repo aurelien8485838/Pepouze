@@ -21,3 +21,7 @@ py -3 scripts/run-j3-physical-recipe.py --apk C:\Test\Pepouze-test.apk --apk-sha
 ```
 
 L'opérateur démarre explicitement le VPN, accepte la boîte Android et confirme READY. Le script ne désinstalle rien et n'efface pas logcat. Trois rapports et un index SHA256 sont produits, y compris un index INCOMPLETE si une étape échoue. Arrêter manuellement le VPN après l'essai. Les sondes fixes et observations ne valent pas qualification représentative ni admission de production.
+
+## Intégrité des deux APK de recette
+
+L'archive CI `Pepouze-test-experimental-dns` contient les deux APK, leurs empreintes SHA256 séparées et le commit de construction. Le fichier `Pepouze-probe.apk.sha256` référence `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Comparer les deux empreintes après extraction (`Get-FileHash -Algorithm SHA256` sous PowerShell), et vérifier le commit dans `Pepouze-recipe-commit.txt` contre la CI sélectionnée. Ne sélectionner qu'une CI intégralement réussie. Ces APK expérimentaux ne sont ni une distribution officielle ni une preuve de qualification physique.
