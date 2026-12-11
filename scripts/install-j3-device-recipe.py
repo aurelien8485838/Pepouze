@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import shutil
 import tempfile
 import time
 
@@ -31,7 +32,7 @@ def run(*args, data=None, timeout=120):
 def install(a):
     device=load("collect-j3-device")
     acquisition=load("acquire-j3-adaway")
-    if a.output.exists() or ROOT.parent in a.output.resolve().parents:
+    if a.output.exists() or not a.output.parent.is_dir() or ROOT.parent in a.output.resolve().parents:
         raise ValueError("use a new report outside checkout")
     if not re.fullmatch(r"[0-9a-f]{64}",a.apk_sha256) or sha(a.apk)!=a.apk_sha256:
         raise ValueError("APK digest mismatch")
@@ -45,6 +46,12 @@ def install(a):
         raise ValueError("experimental package already installed; explicitly uninstall it before a fresh recipe")
     with tempfile.TemporaryDirectory() as work:
         root=Path(work)
+        # Work from one immutable local snapshot, not an operator path that
+        # can change while the source is acquired.
+        apk=root/"candidate.apk"
+        shutil.copyfile(a.apk,apk)
+        if sha(apk)!=a.apk_sha256:
+            raise ValueError("APK snapshot mismatch")
         candidate=root/"candidate"
         report=acquisition.acquire(a.psl,a.psl_sha256,candidate)
         private=root/"temporary-private.pem"
@@ -59,10 +66,14 @@ def install(a):
                  "expires-ms":expiry,"output":signed}
         run(sys.executable,ROOT/"prepare-ads-distribution.py",*[v for k,x in options.items() for v in ("--"+k,x)])
         private.unlink()
-        if sha(a.apk)!=a.apk_sha256:
+        if sha(apk)!=a.apk_sha256:
             raise ValueError("APK changed before installation")
+        device.require_physical()
+        if "package:"+PKG in device.adb("shell","pm","list","packages",PKG).splitlines():
+            raise ValueError("experimental package appeared during preparation")
         # No replacement, no uninstall, no automatic consent or VPN launch.
-        run("adb","install",a.apk)
+        # Explicit -r is forbidden; verify the installed digest before writes.
+        run("adb","install",apk)
         if device.installed_apk_hash(PKG)!=a.apk_sha256:
             raise ValueError("installed APK mismatch")
         try:
@@ -75,7 +86,11 @@ def install(a):
                     raise ValueError("device file mismatch")
             run("adb","shell","run-as",PKG,"touch","files/live-ads-input/vpn-recipe-enabled")
         except BaseException:
-            run("adb","shell","run-as",PKG,"rm","-rf","files/live-ads-input")
+            # Do not mask the original failure if the device disconnects.
+            try:
+                run("adb","shell","run-as",PKG,"rm","-rf","files/live-ads-input")
+            except (OSError,subprocess.SubprocessError):
+                pass
             raise
         result={"schema":"pepouz-physical-setup-v1","apk_sha256":a.apk_sha256,
                 "source_sha256":report["source_sha256"],"candidate_sha256":report["candidate_sha256"],
