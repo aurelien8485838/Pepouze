@@ -322,7 +322,7 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   cat evidence/live-ads-vpn-packets.txt
   grep -F PEPOUZ_VPN_PACKETS_PASS evidence/live-ads-vpn-packets.txt
   for domain in googleads.g.doubleclick.net securepubads.g.doubleclick.net pagead2.googlesyndication.com ad.doubleclick.net; do
-    test "$(grep -Fc " $domain" evidence/live-ads-vpn-packets.txt)" -eq 4
+    test "$(grep -F " $domain" evidence/live-ads-vpn-packets.txt | grep -c "PepouzVpnProbe: PASS ")" -eq 4
   done
   adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
   for attempt in $(seq 1 30); do
