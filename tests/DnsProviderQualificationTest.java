@@ -9,7 +9,13 @@ public final class DnsProviderQualificationTest {
         for(Net.DnsProfile profile:Net.DnsProfile.values())for(boolean secondary:new boolean[]{false,true}){
             byte[] q=DnsProviderQualification.query("example.com",1,42);byte[] good=NetworkTest.answer(q,10);
             AtomicInteger calls=new AtomicInteger();AtomicLong clock=new AtomicLong();Net.Budget budget=new Net.Budget(12000,clock::get);
-            String expected=profile==Net.DnsProfile.STANDARD?(secondary?"https://dns.google/dns-query":"https://cloudflare-dns.com/dns-query"):(secondary?"https://doh.cleanbrowsing.org/doh/security-filter/":"https://security.cloudflare-dns.com/dns-query");
+            String expected;
+            switch(profile){
+                case STANDARD: expected=secondary?"https://dns.google/dns-query":"https://cloudflare-dns.com/dns-query";break;
+                case PROTECTIVE_CANDIDATE: expected=secondary?"https://doh.cleanbrowsing.org/doh/security-filter/":"https://security.cloudflare-dns.com/dns-query";break;
+                case PROTECTIVE_QUAD9_CANDIDATE: expected=secondary?"https://dns.quad9.net/dns-query":"https://security.cloudflare-dns.com/dns-query";break;
+                default: throw new AssertionError("Unexpected DNS profile");
+            }
             ok(Net.probeEndpoint(q,profile,secondary,budget,(url,query,b)->{calls.incrementAndGet();ok(url.equals(expected));ok(query==q&&b==budget);return good;})==good);ok(calls.get()==1);
             calls.set(0);try{Net.probeEndpoint(q,profile,secondary,budget,(url,query,b)->{calls.incrementAndGet();throw new IOException();});throw new AssertionError();}catch(IOException e){ok(calls.get()==1);}
             calls.set(0);try{Net.probeEndpoint(q,profile,secondary,budget,(url,query,b)->{calls.incrementAndGet();return new byte[0];});throw new AssertionError();}catch(IOException e){ok(calls.get()==1);}
