@@ -63,6 +63,12 @@ app=$(find recipe -name Pepouze-test.apk -type f)
 testapk=$(find recipe -name app-debug-androidTest.apk -type f)
 test -n "$app" && test -n "$testapk"
 (cd "$(dirname "$app")" && sha256sum -c Pepouze-test.apk.sha256)
+# Bind both binaries to the exact checkout before installing either.
+recipe_root="$(dirname "$app")"
+test "$testapk" = "$recipe_root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+(cd "$recipe_root" && sha256sum --strict -c Pepouze-probe.apk.sha256)
+test "$(cat "$recipe_root/Pepouze-recipe-commit.txt")" = "$(git rev-parse HEAD)"
+printf '%s\n' 'PEPOUZ_RECIPE_ARTIFACT_INTEGRITY_PASS' > evidence/artifact-integrity.txt
 adb install "$app"
 adb install -t "$testapk"
 # A freshly booted guest can resolve from shell before ConnectivityService
