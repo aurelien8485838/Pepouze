@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 import json
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location("delivery",Path(__file__).with_name("prepare-j3-offline-delivery.py"))
 m=importlib.util.module_from_spec(spec)
@@ -38,6 +39,41 @@ class DeliveryTest(unittest.TestCase):
         self.assertFalse(any("private" in p.name for p in self.a.output.rglob("*")))
         self.assertEqual(json.loads((self.a.output/"delivery-review.json").read_text()),r)
         with self.assertRaises(ValueError): m.prepare(self.a)
+    def test_encrypted_key_end_to_end(self):
+        keygen=m.load("create-ads-signing-key")
+        password="ephemeral-test-passphrase-only"
+        root=self.a.output.parent
+        keygen.generate(root/"encrypted-private",root/"public-review",password)
+        self.a.private_key=root/"encrypted-private"/"ads-private.pem"
+        self.a.public_key=root/"public-review"/"ads-public.pem"
+        self.a.public_key_sha256=m.sha(self.a.public_key)
+        signer=m.load("sign-security-feed")
+        # Exercise the actual CLI preparation in-process, with only the
+        # operator's interactive password prompt substituted by a test fixture.
+        import sys
+        original_run=subprocess.run
+        prepare=m.load("prepare-ads-distribution")
+        original_load=prepare.load
+        def choose(name):
+            return signer if name=="sign-security-feed" else original_load(name)
+        original_sign_bytes=signer.sign_bytes
+        def sign_with_fixture(key,message):
+            return original_sign_bytes(key,message,passphrase_reader=lambda prompt: password)
+        def run(args,*pos,**kw):
+            if len(args)>1 and args[0]==sys.executable and Path(args[1]).name=="prepare-ads-distribution.py":
+                with patch.object(sys,"argv",args[1:]),patch.object(prepare,"load",side_effect=choose),patch.object(signer,"sign_bytes",side_effect=sign_with_fixture):
+                    prepare.main()
+                return subprocess.CompletedProcess(args,0)
+            return original_run(args,*pos,**kw)
+        with patch.object(subprocess,"run",side_effect=run):
+            report=m.prepare(self.a)
+        self.assertFalse(report["operational_approval"])
+        self.assertEqual(len(report["assets_sha256"]),3)
+        for name,digest in report["assets_sha256"].items():
+            self.assertEqual(m.sha(self.a.output/"android-review"/"assets"/name),digest)
+        self.assertFalse(any("private" in p.name for p in self.a.output.rglob("*")))
+        with self.assertRaises(subprocess.CalledProcessError):
+            original_sign_bytes(self.a.private_key,b"test",passphrase_reader=lambda prompt:"incorrect")
     def test_bad_floor(self):
         self.a.floor=2
         with self.assertRaises(ValueError): m.prepare(self.a)

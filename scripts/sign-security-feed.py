@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Offline signing of an already approved feed; no provider approval is implied."""
 import argparse
+import getpass
+import sys
+import tempfile
 import importlib.util
 import re
 import subprocess
@@ -17,6 +20,33 @@ suffixes = importlib.util.module_from_spec(suffix_spec)
 suffix_spec.loader.exec_module(suffixes)
 
 
+def sign_bytes(key, canonical, *, passphrase_reader=None):
+    key = Path(key).resolve()
+    with key.open('rb') as f:
+        header = f.read(4096)
+    encrypted = b'ENCRYPTED PRIVATE KEY' in header or b'Proc-Type: 4,ENCRYPTED' in header
+    command = ['openssl', 'dgst', '-sha256', '-sign', str(key), '-sigopt', 'rsa_padding_mode:pkcs1']
+    if not encrypted:
+        return subprocess.run(command, input=canonical, stdout=subprocess.PIPE,
+                              check=True, timeout=60).stdout
+    # The message is public metadata. Store only that message in a temporary
+    # file so OpenSSL's stdin can carry the passphrase on Windows and Linux.
+    # No passphrase in argv, environment, disk or logs.
+    if passphrase_reader is None:
+        if not sys.stdin.isatty():
+            raise ValueError('encrypted signing requires an interactive operator terminal')
+        passphrase_reader = getpass.getpass
+    phrase = passphrase_reader('Ads/signing key passphrase: ')
+    if not phrase or any(c in phrase for c in ('\n','\r','\x00')):
+        raise ValueError('invalid passphrase')
+    with tempfile.TemporaryDirectory() as work:
+        message = Path(work)/'manifest-message'
+        message.write_bytes(canonical)
+        return subprocess.run(command+['-passin','stdin',str(message)],
+                              input=(phrase+'\n').encode('utf-8'), stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, check=True, timeout=60).stdout
+
+
 def sign(feed, key, source, sequence, expires, now, approved_sha256, psl, psl_sha256, family='security'):
     if family not in ('security', 'advertising'):
         raise ValueError('invalid feed family')
@@ -29,8 +59,7 @@ def sign(feed, key, source, sequence, expires, now, approved_sha256, psl, psl_sh
     if result["sha256"] != approved_sha256:
         raise ValueError("feed differs from reviewed bytes")
     canonical = f"pepouze.{family}-feed.v1\n{source}\n{sequence}\n{expires}\n{result['bytes']}\n{result['sha256']}\n".encode('ascii')
-    # Explicit RSA PKCS#1 v1.5; encrypted keys may prompt on the operator terminal.
-    signature = subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(Path(key).resolve()), '-sigopt', 'rsa_padding_mode:pkcs1'], input=canonical, stdout=subprocess.PIPE, check=True, timeout=60).stdout
+    signature = sign_bytes(key, canonical)
     if not 256 <= len(signature) <= 512:
         raise ValueError('unsupported signature length')
     return canonical + signature.hex().encode('ascii') + b'\n'
