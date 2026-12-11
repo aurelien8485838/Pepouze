@@ -40,13 +40,15 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     if(rows.containsKey(pkg))continue;
                     if(rows.size()>=500){partial=true;break;}
                     AppPermissionCheck.Observation observation;
+                    String special="";
                     try{
                         android.content.pm.PackageInfo info=pm.getPackageInfo(pkg,PackageManager.GET_PERMISSIONS);
                         observation=AppPermissionCheck.inspect(info.requestedPermissions,info.requestedPermissionsFlags,
                                 android.content.pm.PackageInfo.REQUESTED_PERMISSION_GRANTED);
+                        special=AppPermissionCheck.specialDeclarations(info.requestedPermissions);
                     }catch(PackageManager.NameNotFoundException|RuntimeException e){observation=AppPermissionCheck.unknown();}
                     summary.add(observation);
-                    rows.put(pkg,observation.detail);
+                    rows.put(pkg,observation.detail+special);
                 }
             }catch(RuntimeException e){partial=true;}
             if(Thread.currentThread().isInterrupted())return;

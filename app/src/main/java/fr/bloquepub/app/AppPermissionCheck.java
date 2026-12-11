@@ -5,8 +5,8 @@ import java.util.Set;
 
 /** Observations only: permission grants do not establish use or malicious intent. */
 final class AppPermissionCheck {
-    private static final String[] NAMES = {"CAMERA", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "READ_CONTACTS", "READ_SMS", "READ_CALL_LOG"};
-    private static final String[] LABELS = {"Caméra", "Microphone", "Localisation précise", "Localisation approximative", "Localisation en arrière-plan", "Contacts", "SMS", "Journal d’appels"};
+    private static final String[] NAMES = {"CAMERA", "RECORD_AUDIO", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION", "READ_CONTACTS", "READ_SMS", "READ_CALL_LOG", "RECEIVE_SMS", "SEND_SMS", "CALL_PHONE", "WRITE_CONTACTS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS", "WRITE_CALL_LOG", "ANSWER_PHONE_CALLS", "BODY_SENSORS", "BODY_SENSORS_BACKGROUND", "ACTIVITY_RECOGNITION", "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE"};
+    private static final String[] LABELS = {"Caméra", "Microphone", "Localisation précise", "Localisation approximative", "Localisation en arrière-plan", "Contacts", "Lecture des SMS", "Lecture du journal d’appels", "Réception des SMS", "Envoi de SMS", "Passage d’appels", "Modification des contacts", "État du téléphone", "Numéros de téléphone", "Modification du journal d’appels", "Réponse aux appels", "Capteurs corporels", "Capteurs corporels en arrière-plan", "Activité physique", "Images", "Vidéos", "Audio", "Lecture du stockage partagé", "Écriture du stockage partagé"};
     static final class Observation {
         final boolean known;
         final int granted, notGranted;
@@ -14,6 +14,21 @@ final class AppPermissionCheck {
         private Observation(boolean known, int granted, int notGranted, String detail) {
             this.known = known; this.granted = granted; this.notGranted = notGranted; this.detail = detail;
         }
+    }
+    // Special access is not a runtime permission grant. Never infer its effective
+    // activation from requestedPermissionsFlags (AppOps and user settings differ).
+    private static final String[] SPECIAL_NAMES = {"SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES",
+            "PACKAGE_USAGE_STATS", "MANAGE_EXTERNAL_STORAGE", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"};
+    private static final String[] SPECIAL_LABELS = {"Superposition d’écran", "Installation d’APK",
+            "Accès aux données d’utilisation", "Accès étendu aux fichiers", "Exemption d’optimisation de batterie"};
+    static String specialDeclarations(String[] names) {
+        if (names == null) return "";
+        Set<String> declared = new LinkedHashSet<>();
+        for (int i=0;i<SPECIAL_NAMES.length;i++)
+            for (String name:names)
+                if (("android.permission."+SPECIAL_NAMES[i]).equals(name)) declared.add(SPECIAL_LABELS[i]);
+        return declared.isEmpty() ? "" : "\nAccès spéciaux déclarés (activation non vérifiée) : "+String.join(", ",declared)
+                + ". Vérifiez les paramètres Android si nécessaire.";
     }
     static Observation unknown() { return new Observation(false, 0, 0, "Permissions non vérifiables."); }
     private static Observation empty() { return new Observation(true, 0, 0, "Aucune permission ciblée déclarée."); }

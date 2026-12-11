@@ -37,6 +37,24 @@ public final class AppPermissionCheckTest {
         check(exported.equals("Pépouz' — bilan agrégé des permissions (format 1)\n"+report+"\n"));
         check(!exported.contains("android.permission")&&!exported.contains("SECRET"));
         check(new AppPermissionCheck.Summary().report(true).contains("Collecte partielle"));
+        String[] expanded={"android.permission.SEND_SMS","android.permission.CALL_PHONE",
+                "android.permission.READ_MEDIA_IMAGES","android.permission.SYSTEM_ALERT_WINDOW"};
+        AppPermissionCheck.Observation expandedResult=AppPermissionCheck.inspect(expanded,new int[]{2,0,2,2},2);
+        check(expandedResult.granted==2&&expandedResult.notGranted==1);
+        check(expandedResult.detail.contains("Envoi de SMS"));
+        check(expandedResult.detail.contains("Passage d’appels"));
+        check(!expandedResult.detail.contains("Superposition"));
+        String special=AppPermissionCheck.specialDeclarations(expanded);
+        check(special.contains("Superposition d’écran"));
+        check(special.contains("activation non vérifiée"));
+        check(!special.contains("Accordées selon Android"));
+        check(AppPermissionCheck.specialDeclarations(null).isEmpty());
+        check(AppPermissionCheck.specialDeclarations(new String[]{null,camera,"private.permission.SECRET"}).isEmpty());
+        String duplicates=AppPermissionCheck.specialDeclarations(new String[]{"android.permission.REQUEST_INSTALL_PACKAGES",
+                "android.permission.REQUEST_INSTALL_PACKAGES","android.permission.MANAGE_EXTERNAL_STORAGE"});
+        check(duplicates.indexOf("Installation d’APK")==duplicates.lastIndexOf("Installation d’APK"));
+        check(duplicates.contains("Accès étendu aux fichiers"));
+        check(!summary.report(false).contains("Superposition"));
         System.out.println("AppPermissionCheckTest OK: "+n+" assertions");
     }
 }
