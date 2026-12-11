@@ -54,3 +54,11 @@ Avant admission, lancer `python3 scripts/verify-filter-bundle.py --help` puis re
 
 ## Mise à jour 21f70 — seuils hors ligne distincts
 La porte de signature et de vérification applique désormais 150 000 domaines cyber, 100 000 publicitaires, 4 Mio par corps. Indiquer `--family advertising` pour les outils de revue et de signature publicitaires ; `--family security` pour la cyberprotection. L'ancien tableau 21f55 est historique. Voir AUDIT-21F70.md pour les preuves de capacité : les seuils ne remplacent ni les droits, ni la revue de couverture et du PSL, ni les clés officielles ni les essais opérationnels. Le mode signé demeure désactivé.
+
+## Parcours initial J3 — publicité signée et DNS protecteur
+
+Le bootstrap accepte désormais une configuration publicitaire seule (`security=null`), sans assimiler le DNS protecteur à un corpus cyber signé. Pour la famille publicitaire, la durée maximale est de 30 jours et la valeur proposée est de 14 jours (politique V1.4) ; la famille cyber conserve sept jours. Les indications historiques ci-dessus ne sont pas les paramètres de cette variante.
+
+Ordre de mise en service : revue des droits et du corpus exact ; génération de la clé officielle hors ligne avec `scripts/create-ads-signing-key.py` ; préparation avec `scripts/prepare-j3-offline-delivery.py` ; autorisation distincte du dépôt des deux fichiers publics ; vérification distante avec `scripts/check-j3-operational-candidate.py` depuis deux réseaux indépendants ; revue du bootstrap et de ses trois assets ; qualification APK et autorisation de distribution. Le cache court est seulement un candidat technique, pas une admission automatique. Le DNS protecteur exige sa propre admission. Aucune clé privée dans GitHub, dans l’APK ou dans une conversation.
+
+Ne pas activer `APPROVED` sur la seule foi d’un rapport technique. En l’absence des preuves et de la clé opérateur, conserver le verrou. La variante expérimentale permet les essais sans autoriser une distribution officielle.
