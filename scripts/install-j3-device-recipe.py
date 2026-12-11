@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Explicitly consented installation on a disposable physical Android test device."""
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT=Path(__file__).resolve().parent
+PKG="fr.bloquepub.app.experimental"
+FILES=("signed-advertising-public.der","signed-advertising-manifest.txt","signed-advertising-domains.txt")
+
+def load(name):
+    spec=importlib.util.spec_from_file_location(name,ROOT/(name+".py"))
+    mod=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def run(*args, data=None, timeout=120):
+    return subprocess.run(list(map(str,args)),input=data,stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE,check=True,timeout=timeout).stdout
+
+def install(a):
+    device=load("collect-j3-device")
+    acquisition=load("acquire-j3-adaway")
+    if a.output.exists() or ROOT.parent in a.output.resolve().parents:
+        raise ValueError("use a new report outside checkout")
+    if not re.fullmatch(r"[0-9a-f]{64}",a.apk_sha256) or sha(a.apk)!=a.apk_sha256:
+        raise ValueError("APK digest mismatch")
+    # Inspect the exact package before any installation. Never accept production APKs.
+    info=run("aapt","dump","badging",a.apk).decode("utf-8","replace")
+    if not re.search(r"(?m)^package: name='fr\.bloquepub\.app\.experimental' ",info) or "application-debuggable" not in info:
+        raise ValueError("expected experimental debug APK")
+    device.require_physical()
+    existing=device.adb("shell","pm","list","packages",PKG).splitlines()
+    if "package:"+PKG in existing:
+        raise ValueError("experimental package already installed; explicitly uninstall it before a fresh recipe")
+    with tempfile.TemporaryDirectory() as work:
+        root=Path(work)
+        candidate=root/"candidate"
+        report=acquisition.acquire(a.psl,a.psl_sha256,candidate)
+        private=root/"temporary-private.pem"
+        public=root/"public.pem"
+        signed=root/"signed"
+        run("openssl","genpkey","-algorithm","RSA","-pkeyopt","rsa_keygen_bits:2048","-out",private)
+        run("openssl","pkey","-in",private,"-pubout","-out",public)
+        expiry=time.time_ns()//1000000+7*86400000
+        options={"feed":candidate/"candidate.txt","private-key":private,"public-key":public,
+                 "psl":a.psl,"psl-sha256":a.psl_sha256,"body-sha256":report["candidate_sha256"],
+                 "public-key-sha256":sha(public),"source":"j3-live-recipe","sequence":1,"floor":0,
+                 "expires-ms":expiry,"output":signed}
+        run(sys.executable,ROOT/"prepare-ads-distribution.py",*[v for k,x in options.items() for v in ("--"+k,x)])
+        private.unlink()
+        if sha(a.apk)!=a.apk_sha256:
+            raise ValueError("APK changed before installation")
+        # No replacement, no uninstall, no automatic consent or VPN launch.
+        run("adb","install",a.apk)
+        if device.installed_apk_hash(PKG)!=a.apk_sha256:
+            raise ValueError("installed APK mismatch")
+        try:
+            run("adb","shell","run-as",PKG,"mkdir","-p","files/live-ads-input")
+            for name in FILES:
+                data=(signed/name).read_bytes()
+                run("adb","shell","-T",f"run-as {PKG} sh -c 'cat > files/live-ads-input/{name}'",data=data)
+                returned=run("adb","exec-out","run-as",PKG,"cat","files/live-ads-input/"+name)
+                if returned!=data:
+                    raise ValueError("device file mismatch")
+            run("adb","shell","run-as",PKG,"touch","files/live-ads-input/vpn-recipe-enabled")
+        except BaseException:
+            run("adb","shell","run-as",PKG,"rm","-rf","files/live-ads-input")
+            raise
+        result={"schema":"pepouz-physical-setup-v1","apk_sha256":a.apk_sha256,
+                "source_sha256":report["source_sha256"],"candidate_sha256":report["candidate_sha256"],
+                "rules":report["conversion"]["candidate_domains"],"expires_ms":expiry,
+                "assets_sha256":{n:sha(signed/n) for n in FILES},
+                "status":"INSTALLED_NOT_QUALIFIED","operational_approval":False,
+                "publication_authorized":False,"vpn_started":False}
+        with a.output.open("x",encoding="utf-8") as out:
+            json.dump(result,out,indent=2,sort_keys=True)
+        return result
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    for n in ("apk","psl","output"):
+        p.add_argument("--"+n,type=Path,required=True)
+    for n in ("apk-sha256","psl-sha256"):
+        p.add_argument("--"+n,required=True)
+    p.add_argument("--consent-install-and-network",action="store_true",required=True)
+    a=p.parse_args()
+    try:
+        install(a)
+    except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
+        p.exit(1,"Setup refused or incomplete; check device and prerequisites. No release approval.\n")
+    print("INSTALLED_NOT_QUALIFIED. Launch the experimental app and grant VPN consent manually.")
+
+if __name__=="__main__":
+    main()
