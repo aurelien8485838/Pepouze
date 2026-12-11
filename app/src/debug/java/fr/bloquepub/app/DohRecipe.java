@@ -64,7 +64,7 @@ final class DohRecipe {
             }catch(Exception e){report.append("bootstrap failed ").append(host).append(' ').append(e.getClass().getSimpleName()).append('\n');}
         }
         int quadBenign=0,quadProtection=0,quadRouting=0;
-        final String quad="https://dns.quad9.net/dns-query";
+        final String quad="tls://dns.quad9.net:853";
         final String cloud="https://security.cloudflare-dns.com/dns-query";
         for(String name:new String[]{"example.com","www.iana.org"}){
             for(int type:new int[]{1,28}){

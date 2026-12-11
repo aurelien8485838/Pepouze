@@ -13,7 +13,7 @@ public final class DnsProviderQualificationTest {
             switch(profile){
                 case STANDARD: expected=secondary?"https://dns.google/dns-query":"https://cloudflare-dns.com/dns-query";break;
                 case PROTECTIVE_CANDIDATE: expected=secondary?"https://doh.cleanbrowsing.org/doh/security-filter/":"https://security.cloudflare-dns.com/dns-query";break;
-                case PROTECTIVE_QUAD9_CANDIDATE: expected=secondary?"https://dns.quad9.net/dns-query":"https://security.cloudflare-dns.com/dns-query";break;
+                case PROTECTIVE_QUAD9_CANDIDATE: expected=secondary?"tls://dns.quad9.net:853":"https://security.cloudflare-dns.com/dns-query";break;
                 default: throw new AssertionError("Unexpected DNS profile");
             }
             ok(Net.probeEndpoint(q,profile,secondary,budget,(url,query,b)->{calls.incrementAndGet();ok(url.equals(expected));ok(query==q&&b==budget);return good;})==good);ok(calls.get()==1);

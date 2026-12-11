@@ -93,7 +93,7 @@ final class Net {
     enum DnsProfile {
         STANDARD("https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"),
         PROTECTIVE_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/"),
-        PROTECTIVE_QUAD9_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://dns.quad9.net/dns-query");
+        PROTECTIVE_QUAD9_CANDIDATE("https://security.cloudflare-dns.com/dns-query","tls://dns.quad9.net:853");
         private final String primary, secondary;
         DnsProfile(String primary,String secondary){this.primary=primary;this.secondary=secondary;}
     }
@@ -153,7 +153,48 @@ final class Net {
     static byte[] probeEndpoint(byte[] q,DnsProfile profile,boolean secondary)throws IOException{
         return probeEndpoint(q,profile,secondary,new Budget(12000),Net::exchangeDns);
     }
+    // Fixed Quad9 candidate only: authenticated DNS-over-TLS, no plaintext fallback.
+    // The VPN owner UID already bypasses its own tunnel, as for the HTTPS transport.
+    private static byte[] exchangeQuad9Tls(byte[] q,Budget budget)throws IOException{
+        if(q.length<12||q.length>65535)throw new IOException("Invalid DNS length");
+        final String host="dns.quad9.net";
+        javax.net.ssl.SSLSocketFactory factory=(javax.net.ssl.SSLSocketFactory)javax.net.ssl.SSLSocketFactory.getDefault();
+        try(Socket raw=new Socket()){
+            raw.connect(new InetSocketAddress(host,853),budget.timeout(3000));
+            raw.setSoTimeout(budget.timeout(4000));
+            try(javax.net.ssl.SSLSocket tls=(javax.net.ssl.SSLSocket)factory.createSocket(raw,host,853,true)){
+                javax.net.ssl.SSLParameters params=tls.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+                params.setServerNames(java.util.Collections.singletonList(new javax.net.ssl.SNIHostName(host)));
+                tls.setSSLParameters(params);
+                java.util.List<String> protocols=new java.util.ArrayList<>();
+                for(String protocol:tls.getSupportedProtocols())
+                    if("TLSv1.2".equals(protocol)||"TLSv1.3".equals(protocol))protocols.add(protocol);
+                if(protocols.isEmpty())throw new IOException("Modern TLS unavailable");
+                tls.setEnabledProtocols(protocols.toArray(new String[0]));
+                tls.setSoTimeout(budget.timeout(4000));
+                tls.startHandshake();
+                budget.check();
+                DataOutputStream out=new DataOutputStream(tls.getOutputStream());
+                out.writeShort(q.length);out.write(q);out.flush();
+                DataInputStream in=new DataInputStream(tls.getInputStream());
+                tls.setSoTimeout(budget.timeout(4000));
+                int size=in.readUnsignedShort();
+                if(size<12)throw new IOException("Invalid DNS length");
+                byte[] result=new byte[size];
+                int offset=0;
+                while(offset<size){
+                    tls.setSoTimeout(budget.timeout(4000));
+                    int n=in.read(result,offset,size-offset);
+                    if(n<=0)throw new EOFException("Incomplete DNS response");
+                    offset+=n;budget.check();
+                }
+                return result;
+            }
+        }
+    }
     static byte[] exchangeDns(String url,byte[] q,Budget budget)throws IOException{
+        if("tls://dns.quad9.net:853".equals(url))return exchangeQuad9Tls(q,budget);
         HttpsURLConnection c=null;
         try{
             budget.check();c=open(url);budget.configure(c,3000,4000);c.setUseCaches(false);
