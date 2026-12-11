@@ -71,6 +71,8 @@ jobs:
         run: python3 scripts/test-acquire-j3-adaway.py
       - name: Validate review-only Android delivery overlay
         run: python3 scripts/test-stage-j3-android-overlay.py
+      - name: Validate unified offline delivery preparation
+        run: python3 scripts/test-prepare-j3-offline-delivery.py
       - name: Resolve dependencies and test host
         working-directory: experimental/smoltcp
         run: |
