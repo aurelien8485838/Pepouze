@@ -101,11 +101,11 @@ final class SecurityFeedCoordinator {
         byte[] hash = digest == null ? null : digest.clone();
         byte[] sig = signature == null ? null : signature.clone();
         long now = clock.getAsLong();
-        SecurityFeedManifest.requireFresh(expires, now);
+        SecurityFeedManifest.requireFresh(family,expires, now);
         SecurityFeedManifest m = SecurityFeedManifest.verify(family,source, key, store.floor(), now,
                 declaredSource, sequence, expires, length, hash, sig);
         // Authentication and rollback-floor parsing can take time; recheck before opening the connection.
-        SecurityFeedManifest.requireFresh(m.expires(),clock.getAsLong());
+        SecurityFeedManifest.requireFresh(family,m.expires(),clock.getAsLong());
         RuleParser.checkInterrupted();
         byte[] body = download.fetch(endpoint, m);
         if (body == null || body.length != length) throw new IOException("Invalid security download length");
@@ -153,7 +153,7 @@ final class SecurityFeedCoordinator {
         try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
             gate.requireInstalled(inputs);
             long now=clock.getAsLong();
-            SecurityFeedManifest.requireFresh(declaration.expires,now);
+            SecurityFeedManifest.requireFresh(family,declaration.expires,now);
             SecurityFeedManifest previous=store.authenticatedManifest();
             long floor=previous==null?0:previous.sequence();
             if(floor>0&&declaration.sequence==floor){
@@ -194,7 +194,7 @@ final class SecurityFeedCoordinator {
                         declaration.source,declaration.sequence,declaration.expires,declaration.length,
                         declaration.digest(),declaration.signature());
                 if(!previous.sameRecord(same))throw new IOException("Conflicting advertising declaration");
-                SecurityFeedManifest.requireFresh(same.expires(),clock.getAsLong());
+                SecurityFeedManifest.requireFresh(family,same.expires(),clock.getAsLong());
                 RuleParser.checkInterrupted();
                 return RenewalResult.UNCHANGED;
             }
@@ -210,7 +210,7 @@ final class SecurityFeedCoordinator {
         RuleParser.checkInterrupted();
         try(FileChannel channel=openOperationLock();FileLock lock=SecurityFeedStore.acquire(channel)) {
             SecurityFeedStore.Snapshot snapshot=store.snapshot(clock.getAsLong());
-            SecurityFeedManifest.requireFresh(snapshot.manifest.expires(),clock.getAsLong());
+            SecurityFeedManifest.requireFresh(family,snapshot.manifest.expires(),clock.getAsLong());
             RuleParser.checkInterrupted();
             return snapshot;
         }
@@ -236,7 +236,7 @@ final class SecurityFeedCoordinator {
             AdvertisingRecord record;
             try {
                 SecurityFeedStore.Snapshot snapshot=store.snapshot(clock.getAsLong());
-                SecurityFeedManifest.requireFresh(snapshot.manifest.expires(),clock.getAsLong());
+                SecurityFeedManifest.requireFresh(family,snapshot.manifest.expires(),clock.getAsLong());
                 record=new AdvertisingRecord(trust,snapshot);
             }catch(IOException unavailable){
                 if(!allowUnavailable||unavailable instanceof InterruptedIOException||Thread.currentThread().isInterrupted())throw unavailable;
@@ -271,7 +271,7 @@ final class SecurityFeedCoordinator {
         RuleParser.checkInterrupted();
         long currentSequence = store.floor();
         long now = clock.getAsLong();
-        SecurityFeedManifest.requireFresh(snapshot.manifest.expires(),now);
+        SecurityFeedManifest.requireFresh(family,snapshot.manifest.expires(),now);
         if (currentSequence != snapshot.manifest.sequence())
             throw new IOException("Security candidate expired or superseded");
         RuleParser.checkInterrupted();
@@ -289,7 +289,7 @@ final class SecurityFeedCoordinator {
             Candidate candidate = recoverCandidate();
             RuleParser.checkInterrupted();
             long now = clock.getAsLong();
-            SecurityFeedManifest.requireFresh(candidate.manifest.expires(),now);
+            SecurityFeedManifest.requireFresh(family,candidate.manifest.expires(),now);
             publisher.publish(candidate);
         }
     }

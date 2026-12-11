@@ -34,6 +34,11 @@ public final class SecurityFeedManifestTest {
         reject(()->SecurityFeedManifest.requireFresh(Long.MAX_VALUE,0));
         reject(()->SecurityFeedManifest.requireFresh(100,100));
         reject(()->SecurityFeedManifest.requireFresh(100,-1));
+        long adsLimit=SecurityFeedManifest.ADS_MAX_REMAINING_MS;
+        SecurityFeedManifest.requireFresh(SecurityFeedManifest.Family.ADVERTISING,100+adsLimit,100);ok(true);
+        reject(()->SecurityFeedManifest.requireFresh(SecurityFeedManifest.Family.ADVERTISING,101+adsLimit,100));
+        reject(()->SecurityFeedManifest.requireFresh(SecurityFeedManifest.Family.SECURITY,100+adsLimit,100));
+        reject(()->SecurityFeedManifest.requireFresh(SecurityFeedManifest.Family.ADVERTISING,100,100));
         System.out.println("SecurityFeedManifest: "+checks+" assertions OK");
     }
 }

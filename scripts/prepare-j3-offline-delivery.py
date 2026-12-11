@@ -26,7 +26,7 @@ def prepare(a):
     checkout=ROOT.parent
     if output.exists() or output==checkout or checkout in output.parents:
         raise ValueError("use a new output directory outside checkout")
-    if not 1<=a.valid_days<=7 or not 0<=a.floor<a.sequence:
+    if not 1<=a.valid_days<=30 or not 0<=a.floor<a.sequence:
         raise ValueError("invalid expiry or sequence")
     # Explicit reviewed digests are never inferred from the candidate itself.
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -74,7 +74,7 @@ def main():
         p.add_argument("--"+n,required=True)
     for n in ("sequence","floor"):
         p.add_argument("--"+n,type=int,required=True)
-    p.add_argument("--valid-days",type=int,default=3)
+    p.add_argument("--valid-days",type=int,default=14)
     a=p.parse_args()
     try:
         prepare(a)

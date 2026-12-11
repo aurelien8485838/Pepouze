@@ -38,7 +38,7 @@ def verify(manifest, feed, public_key, expected_source, floor, now, key_digest, 
     if any(not re.fullmatch(rb'[1-9][0-9]{0,18}', x) for x in (seq, expiry, length)):
         raise ValueError('invalid number')
     seq, expiry, length = map(int, (seq, expiry, length))
-    if not floor < seq < 2**63 or not now < expiry < 2**63 or expiry-now > 604800000 or not 0 < length <= 4194304:
+    if not floor < seq < 2**63 or not now < expiry < 2**63 or expiry-now > (2592000000 if family == 'advertising' else 604800000) or not 0 < length <= 4194304:
         raise ValueError('invalid sequence, expiry or length')
     if not re.fullmatch(rb'[0-9a-f]{64}', digest) or not re.fullmatch(rb'[0-9a-f]{512,1024}', signature) or len(signature)%2:
         raise ValueError('invalid hex')

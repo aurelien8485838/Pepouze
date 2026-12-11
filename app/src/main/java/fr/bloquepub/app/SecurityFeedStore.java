@@ -107,7 +107,7 @@ final class SecurityFeedStore {
     synchronized Snapshot snapshot(long now) throws IOException {
         Record record = read();
         if (record == null) throw new IOException("No fresh security feed");
-        SecurityFeedManifest.requireFresh(record.manifest.expires(),now);
+        SecurityFeedManifest.requireFresh(family,record.manifest.expires(),now);
         return new Snapshot(record.manifest, record.domains, record.exact);
     }
 
@@ -159,7 +159,7 @@ final class SecurityFeedStore {
                 digest == null || digest.length != 32 || signature == null || signature.length == 0 || signature.length > 512)
             throw new IOException("Invalid security record");
         byte[] content = body.clone(), hash = digest.clone(), sig = signature.clone();
-        SecurityFeedManifest.requireFresh(expires,now);
+        SecurityFeedManifest.requireFresh(family,expires,now);
         SecurityFeedManifest m = SecurityFeedManifest.verify(family, source, key, rollbackFloor, now, source,
                 sequence, expires, content.length, hash, sig);
         validateBody(m, content);

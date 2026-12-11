@@ -156,7 +156,7 @@ def compare(receipts, pins):
             fields={'manifest_url','body_url','source','floor','key_sha256','manifest_sha256','sequence','expires_ms','bytes','domains','body_sha256','der_sha256'}
             if type(f) is not dict or set(f)!=fields or any(not valid_hash(f[k]) for k in ('manifest_sha256','body_sha256','der_sha256','key_sha256')):
                 raise ValueError('invalid family receipt')
-            if any(type(f[k]) is not int for k in ('floor','sequence','expires_ms','bytes','domains')) or not 0<=f['floor']<f['sequence']<2**63 or not entry['observed_ms']<f['expires_ms']<=entry['observed_ms']+604800000 or not 0<f['bytes']<=4194304 or not 0<f['domains']<=(150000 if family=='security' else 100000):
+            if any(type(f[k]) is not int for k in ('floor','sequence','expires_ms','bytes','domains')) or not 0<=f['floor']<f['sequence']<2**63 or not entry['observed_ms']<f['expires_ms']<=entry['observed_ms']+ (2592000000 if family=='advertising' else 604800000) or not 0<f['bytes']<=4194304 or not 0<f['domains']<=(150000 if family=='security' else 100000):
                 raise ValueError('invalid family bounds')
             profiles[family]={k:f[k] for k in ('manifest_url','body_url','source','floor','key_sha256','body_sha256')}; profiles[family]['key']='unused'
         routes(profiles)

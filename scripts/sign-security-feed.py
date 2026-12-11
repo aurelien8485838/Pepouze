@@ -20,7 +20,7 @@ suffix_spec.loader.exec_module(suffixes)
 def sign(feed, key, source, sequence, expires, now, approved_sha256, psl, psl_sha256, family='security'):
     if family not in ('security', 'advertising'):
         raise ValueError('invalid feed family')
-    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', source) or not 0 < sequence <= 2**63-1 or not 0 <= now < expires <= 2**63-1 or expires-now > 604800000:
+    if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', source) or not 0 < sequence <= 2**63-1 or not 0 <= now < expires <= 2**63-1 or expires-now > (2592000000 if family == 'advertising' else 604800000):
         raise ValueError('invalid manifest fields')
     if not isinstance(approved_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", approved_sha256):
         raise ValueError("invalid reviewed digest")

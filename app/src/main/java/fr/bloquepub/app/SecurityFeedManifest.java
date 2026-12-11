@@ -17,8 +17,12 @@ final class SecurityFeedManifest {
     // Provisional admission window, in wall-clock milliseconds. This is a limit on
     // remaining validity, not proof of issuance time or a trustworthy device clock.
     static final long MAX_REMAINING_MS = 7L * 24 * 60 * 60 * 1000;
+    static final long ADS_MAX_REMAINING_MS = 30L * 24 * 60 * 60 * 1000;
     static void requireFresh(long expires,long now)throws IOException {
-        if(now<0 || expires<=now || expires-now>MAX_REMAINING_MS)
+        requireFresh(Family.SECURITY,expires,now);
+    }
+    static void requireFresh(Family family,long expires,long now)throws IOException {
+        if(family==null || now<0 || expires<=now || expires-now>(family==Family.ADVERTISING?ADS_MAX_REMAINING_MS:MAX_REMAINING_MS))
             throw new IOException("Security feed outside permitted validity window");
     }
     private final Family family;

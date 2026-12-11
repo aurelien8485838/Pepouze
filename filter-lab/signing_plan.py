@@ -31,7 +31,7 @@ def inspect(bundle, digest, family, now, expires):
     if not r.valid_hash(digest) or r.digest(bundle) != digest: raise ValueError('bundle digest mismatch')
     if family not in q.LIMITS: raise ValueError('family')
     at, end = r.stamp(now), r.stamp(expires)
-    if not at < end <= at + timedelta(days=7): raise ValueError('expiry')
+    if not at < end <= at + timedelta(days=30 if family=='advertising' else 7): raise ValueError('expiry')
     with zipfile.ZipFile(io.BytesIO(bundle)) as z:
         infos = z.infolist()
         if len(infos)!=len(LIMITS) or {i.filename for i in infos}!=set(LIMITS): raise ValueError('bundle members')

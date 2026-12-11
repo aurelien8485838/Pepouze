@@ -46,8 +46,11 @@ class DeliveryTest(unittest.TestCase):
         self.a.body_sha256="0"*64
         with self.assertRaises(subprocess.CalledProcessError): m.prepare(self.a)
         self.assertFalse(self.a.output.exists())
+    def test_ads_thirty_days(self):
+        self.a.valid_days=30
+        self.assertEqual(m.prepare(self.a)['sequence'],2)
     def test_bad_expiry(self):
-        self.a.valid_days=8
+        self.a.valid_days=31
         with self.assertRaises(ValueError): m.prepare(self.a)
         self.assertFalse(self.a.output.exists())
 if __name__=="__main__": unittest.main(verbosity=2)
