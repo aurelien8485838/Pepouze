@@ -79,29 +79,31 @@ final class DohRecipe {
                 report.append(" Quad9 benign ").append(name).append(" type=").append(type).append('\n');
             }
         }
-        // Quad9 documents its own blocked demonstration hostname. Require a
-        // positive unfiltered control to distinguish a real policy NXDOMAIN.
+        // Official Quad9 FAQ: blocked NXDOMAIN has AUTHORITY=0, whereas
+        // ordinary nonexistent names have AUTHORITY=1. Use the documented
+        // demonstration hostname and require a positive independent control.
+        // https://docs.quad9.net/FAQs/
         for(int type:new int[]{1,28}){
             try{
-                byte[] q=query("blocked.quad9.net",type);
+                byte[] q=query("isitblocked.org",type);
                 byte[] a=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,true);
-                // The demonstration hostname may be NXDOMAIN on ordinary resolvers
-                // too. Keep it as a transport control, but do not count it as a
-                // policy differential without a positive unfiltered response.
                 byte[] b=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                byte[] missing=Net.probeEndpoint(query("pepouz-qualification-nonexistent.invalid",type),Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,true);
                 report.append("Quad9 differential type=").append(type)
                       .append(" protected_rcode=").append(a[3]&15)
-                      .append(" protected_answers=").append(((a[6]&255)<<8)|(a[7]&255))
+                      .append(" protected_authority=").append(Dns.u16(a,8))
                       .append(" control_rcode=").append(b[3]&15)
-                      .append(" control_answers=").append(((b[6]&255)<<8)|(b[7]&255)).append('\n');
-                if((a[3]&15)!=3||a[6]!=0||a[7]!=0||(b[3]&15)!=0||((b[6]&255)<<8|(b[7]&255))==0)
+                      .append(" control_answers=").append(Dns.u16(b,6))
+                      .append(" nonexistent_authority=").append(Dns.u16(missing,8)).append('\n');
+                if((a[3]&15)!=3||Dns.u16(a,6)!=0||Dns.u16(a,8)!=0||
+                   (b[3]&15)!=0||Dns.u16(b,6)==0)
                     throw new java.io.IOException("differential not demonstrated");
                 quadProtection++;
                 report.append("PASS");
             }catch(Exception e){report.append("INCONCLUSIVE ").append(quadDiagnostic(e));}
             report.append(" Quad9 protection type=").append(type).append('\n');
         }
-        for(String name:new String[]{"example.com","blocked.quad9.net"}){
+        for(String name:new String[]{"example.com","isitblocked.org"}){
             try{
                 byte[] q=query(name,1);
                 java.util.List<String> calls=new java.util.ArrayList<>();
@@ -113,7 +115,7 @@ final class DohRecipe {
                 });
                 int count=((a[6]&255)<<8)|(a[7]&255);
                 if(!calls.equals(java.util.Arrays.asList(cloud,quad))||
-                    !(name.equals("example.com")?((a[3]&15)==0&&count>0):((a[3]&15)==3&&count==0)))
+                    !(name.equals("example.com")?((a[3]&15)==0&&count>0):((a[3]&15)==3&&count==0&&Dns.u16(a,8)==0)))
                     throw new java.io.IOException("failover verification failed");
                 quadRouting++;
                 report.append("PASS Quad9 real failover ").append(name).append('\n');
