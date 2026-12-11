@@ -144,9 +144,25 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     .setItems(new String[]{"Exporter le rapport","Paramètres Android"},(d,w)->{
                         if(w==0){new AlertDialog.Builder(this).setTitle("Aperçu du rapport").setMessage(report)
                             .setNegativeButton("Annuler",null).setPositiveButton("Exporter le rapport",(preview,choice)->exportSecurityReport(report,"Pepouze-securite-android.txt")).show();return;}
+                        securitySettings();
+                    }).setNegativeButton("Annuler",null).show()).show();
+    }
+    private void securitySettings(){
+        if(!securityResumed||isFinishing()||isDestroyed())return;
+        String[] labels={"Verrouillage et sécurité","Services d’accessibilité","Installation d’applications inconnues",
+                "Affichage par-dessus les autres applications","Applications par défaut","Options pour les développeurs"};
+        String[] actions={Settings.ACTION_SECURITY_SETTINGS,Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS};
+        new AlertDialog.Builder(this).setTitle("Vérifications dans Android")
+                .setItems(labels,(dialog,which)->{
+                    if(!securityResumed||isFinishing()||isDestroyed())return;
+                    try{startActivity(new Intent(actions[which]));}
+                    catch(RuntimeException unavailable){
                         try{startActivity(new Intent(Settings.ACTION_SETTINGS));}
                         catch(RuntimeException e){Toast.makeText(this,"Ouvrez les paramètres Android manuellement.",Toast.LENGTH_LONG).show();}
-                    }).setNegativeButton("Annuler",null).show()).show();
+                    }
+                }).setNegativeButton("Annuler",null).show();
     }
     protected final void cyberSelfTest(AuditCampaign slot,java.util.function.BooleanSupplier idle){
         if(!securityResumed||isFinishing()||isDestroyed()||!slot.acquire())return;

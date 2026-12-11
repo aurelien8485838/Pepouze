@@ -284,7 +284,7 @@ class UiPolicy(unittest.TestCase):
         self.assertIn('"Pepouze-rapport-"',source('TestCenterActivity'))
         self.assertIn('"User-Agent","Pepouze"',source('Net'))
         for name in ('CyberSelfTest','DeviceSecurityCheck','AppPermissionCheck'):
-            self.assertIn("Pépouz' —",source(name));self.assertIn('(format 1)',source(name))
+            self.assertIn("Pépouz' —",source(name));self.assertIn('(format 2)' if name=='DeviceSecurityCheck' else '(format 1)',source(name))
 
     def test_security_status_distinct_from_tunnel(self):
         s=source('MainActivity')
