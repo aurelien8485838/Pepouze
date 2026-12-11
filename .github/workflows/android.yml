@@ -69,6 +69,8 @@ jobs:
         run: python3 scripts/test-check-j3-operational-candidate.py
       - name: Validate local AdAway acquisition package offline
         run: python3 scripts/test-acquire-j3-adaway.py
+      - name: Validate review-only Android delivery overlay
+        run: python3 scripts/test-stage-j3-android-overlay.py
       - name: Resolve dependencies and test host
         working-directory: experimental/smoltcp
         run: |
