@@ -17,15 +17,16 @@ public final class VpnProbeActivity extends Activity {
         TextView view=new TextView(this);view.setText("VPN probe running");setContentView(view);
         final boolean protectedMode=!"standard".equals(getIntent().getAction());
         final boolean renewed="renewed".equals(getIntent().getAction());
+        final boolean live="live-ads".equals(getIntent().getAction());
         new Thread(()->{
             try{
                 if(android.os.Process.myUid()==getPackageManager().getApplicationInfo("fr.bloquepub.app.experimental",0).uid)
                     throw new IOException("probe shares VPN owner UID");
                 for(String server:new String[]{"10.231.0.2","fd42:4250::2"})
                     for(boolean tcp:new boolean[]{false,true})
-                        for(String name:(renewed||"before-renew".equals(getIntent().getAction())?new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid","example.net"}:new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid"})){
+                        for(String name:(live?new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","securepubads.g.doubleclick.net","pagead2.googlesyndication.com","ad.doubleclick.net"}:renewed||"before-renew".equals(getIntent().getAction())?new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid","example.net"}:new String[]{"example.com","malware.testcategory.com","googleads.g.doubleclick.net","pepouz-recipe-ads.invalid"})){
                             byte[] q=query(name),r=exchange(server,tcp,q);
-                            boolean localAds=name.equals("googleads.g.doubleclick.net")||name.equals("pepouz-recipe-ads.invalid")||(renewed&&name.equals("example.net"));
+                            boolean localAds=(live&&!name.equals("example.com")&&!name.equals("malware.testcategory.com"))||name.equals("googleads.g.doubleclick.net")||name.equals("pepouz-recipe-ads.invalid")||(renewed&&name.equals("example.net"));
                             if(localAds)verifyLocalBlock(q,r);
                             else verify(q,r,protectedMode&&name.startsWith("malware."));
                             Log.i(TAG,"PASS "+server+" "+(tcp?"TCP":"UDP")+" "+name);

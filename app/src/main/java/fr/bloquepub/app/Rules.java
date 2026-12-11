@@ -188,6 +188,21 @@ final class Rules {
                 new File(c.getFilesDir(),SignedFeedBootstrap.DIRECTORY).toPath(),name->c.getAssets().open(name),
                 System::currentTimeMillis,securityRequested(c),advertisingRequested(c),SignedFeedBootstrap.APPROVED);
         if(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE){
+            File live=new File(c.getFilesDir(),"live-ads-input");
+            if(new File(live,"vpn-recipe-enabled").isFile()){
+                byte[] der=ExperimentalFeedBootstrap.read(name->new java.io.FileInputStream(new File(live,name)),
+                        "signed-advertising-public.der",1024);
+                StringBuilder hex=new StringBuilder();
+                try{
+                    for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(der))
+                        hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+                }catch(java.security.GeneralSecurityException e){throw new IOException(e);}
+                SignedFeedBootstrap.Profile profile=new SignedFeedBootstrap.Profile("j3-live-recipe",
+                        "https://example.invalid/body","https://example.invalid/manifest",hex.toString());
+                return SignedFeedBootstrap.create(new File(c.getFilesDir(),"live-ads-vpn-store").toPath(),
+                        name->new java.io.FileInputStream(new File(live,name)),System::currentTimeMillis,
+                        securityRequested(c),advertisingRequested(c),new SignedFeedBootstrap.Configuration(null,profile));
+            }
             String pin=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),
                     "recipe-ads-pin.txt",64),java.nio.charset.StandardCharsets.US_ASCII);
             String revision=new String(ExperimentalFeedBootstrap.read(name->c.getAssets().open(name),

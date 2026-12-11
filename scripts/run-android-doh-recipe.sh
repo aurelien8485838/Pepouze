@@ -127,7 +127,6 @@ cat evidence/live-ads-signed-android.txt
 expected_rules=$(python3 -c 'import json; print(json.load(open("evidence/live-ads-acquisition.json"))["conversion"]["candidate_domains"])')
 grep -F "LIVE_ADS_SIGNED_ANDROID_PASS rules=$expected_rules" evidence/live-ads-signed-android.txt
 if grep -Fq LIVE_ADS_SIGNED_ANDROID_FAIL evidence/live-ads-signed-android.txt; then exit 1; fi
-adb shell run-as "$pkg" rm -rf files/live-ads-input
 adb shell am force-stop "$pkg"
 adb shell run-as "$pkg" rm -f files/doh-recipe.txt files/doh-recipe.tmp
 adb shell am start -W -n "$pkg/fr.bloquepub.app.DohRecipeActivity"
@@ -301,4 +300,35 @@ except (ValueError,E.ParseError): pass' evidence/vpn-consent.xml)
   done
   if grep -Fq '10.231.0.1' evidence/ads-restart-stopped.txt; then exit 1; fi
   echo PEPOUZ_ADS_RESTART_PASS | tee evidence/ads-restart.txt
+  # Cold start the actual VPN with the independently signed live corpus, not the synthetic seed.
+  adb shell am force-stop "$pkg"
+  adb shell am force-stop "$pkg.test"
+  adb shell run-as "$pkg" touch files/live-ads-input/vpn-recipe-enabled
+  adb logcat -c
+  adb shell am start -W -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    if [ -n "$(vpn_id)" ]; then break; fi
+    sleep 2
+  done
+  test -n "$(vpn_id)"
+  adb shell am start -W -a live-ads -n "$pkg.test/fr.bloquepub.app.VpnProbeActivity"
+  for attempt in $(seq 1 90); do
+    adb logcat -d -s PepouzVpnProbe:I > evidence/live-ads-vpn-packets.txt
+    if grep -Eq 'PEPOUZ_VPN_PACKETS_(PASS|FAIL)' evidence/live-ads-vpn-packets.txt; then break; fi
+    sleep 2
+  done
+  cat evidence/live-ads-vpn-packets.txt
+  grep -F PEPOUZ_VPN_PACKETS_PASS evidence/live-ads-vpn-packets.txt
+  for domain in googleads.g.doubleclick.net securepubads.g.doubleclick.net pagead2.googlesyndication.com ad.doubleclick.net; do
+    test "$(grep -Fc " $domain" evidence/live-ads-vpn-packets.txt)" -eq 4
+  done
+  adb shell am start -W -a stop -n "$pkg/fr.bloquepub.app.VpnRecipeActivity"
+  for attempt in $(seq 1 30); do
+    if [ -z "$(vpn_id)" ]; then break; fi
+    sleep 2
+  done
+  test -z "$(vpn_id)"
+  adb shell am force-stop "$pkg"
+  adb shell run-as "$pkg" rm -rf files/live-ads-input files/live-ads-vpn-store
+  echo PEPOUZ_LIVE_ADS_VPN_PASS | tee evidence/live-ads-vpn.txt
 fi
