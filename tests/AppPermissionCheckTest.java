@@ -55,6 +55,15 @@ public final class AppPermissionCheckTest {
         check(duplicates.indexOf("Installation d’APK")==duplicates.lastIndexOf("Installation d’APK"));
         check(duplicates.contains("Accès étendu aux fichiers"));
         check(!summary.report(false).contains("Superposition"));
+        check(AppPermissionCheck.reviewGroup(expandedResult,"")==0);
+        check(AppPermissionCheck.reviewGroup(AppPermissionCheck.inspect(null,null,2),special)==0);
+        check(AppPermissionCheck.reviewGroup(AppPermissionCheck.unknown(),special)==1);
+        check(AppPermissionCheck.reviewGroup(AppPermissionCheck.inspect(null,null,2),"")==2);
+        check(AppPermissionCheck.safeLabel("  Mail  ","pkg").equals("Mail"));
+        check(AppPermissionCheck.safeLabel("A\nB\u202eC","pkg").equals("ABC"));
+        check(AppPermissionCheck.safeLabel("\u202e\n","pkg").equals("pkg"));
+        check(AppPermissionCheck.safeLabel(null,"pkg").equals("pkg"));
+        check(AppPermissionCheck.safeLabel("x".repeat(200),"pkg").length()==120);
         System.out.println("AppPermissionCheckTest OK: "+n+" assertions");
     }
 }

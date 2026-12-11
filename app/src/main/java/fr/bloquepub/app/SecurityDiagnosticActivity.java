@@ -28,6 +28,8 @@ abstract class SecurityDiagnosticActivity extends Activity {
           try{
             if(Thread.currentThread().isInterrupted())return;
             java.util.Map<String,String> rows=new java.util.TreeMap<>();
+            java.util.Map<String,String> labels=new java.util.HashMap<>();
+            java.util.Map<String,Integer> groups=new java.util.HashMap<>();
             boolean partial=false;
             AppPermissionCheck.Summary summary=new AppPermissionCheck.Summary();
             try {
@@ -49,6 +51,11 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     }catch(PackageManager.NameNotFoundException|RuntimeException e){observation=AppPermissionCheck.unknown();}
                     summary.add(observation);
                     rows.put(pkg,observation.detail+special);
+                    groups.put(pkg,AppPermissionCheck.reviewGroup(observation,special));
+                    String label=pkg;
+                    try{label=AppPermissionCheck.safeLabel(a.loadLabel(pm),pkg);}
+                    catch(RuntimeException ignored){}
+                    labels.put(pkg,label);
                 }
             }catch(RuntimeException e){partial=true;}
             if(Thread.currentThread().isInterrupted())return;
@@ -58,9 +65,18 @@ abstract class SecurityDiagnosticActivity extends Activity {
                     getResources().getQuantityString(R.plurals.ui_security_apps_count,rows.size(),rows.size())+" "+getString(R.string.ui_security_apps_select);
             final String message=heading+"\n\n"+(partial?getString(R.string.ui_security_apps_partial)+" ":"")+count;
             String[] packages=rows.keySet().toArray(new String[0]);
+            java.util.Arrays.sort(packages,java.util.Comparator
+                    .comparingInt((String pkg)->groups.get(pkg))
+                    .thenComparing(pkg->labels.get(pkg),String.CASE_INSENSITIVE_ORDER)
+                    .thenComparing(pkg->pkg));
             String[] entries=new String[packages.length+1];
             entries[0]=message;
-            for(int i=0;i<packages.length;i++)entries[i+1]=packages[i]+"\n"+rows.get(packages[i]);
+            for(int i=0;i<packages.length;i++){
+                String pkg=packages[i];
+                int group=groups.get(pkg);
+                String status=group==0?"Autorisations à examiner":group==1?"Informations incomplètes":"Aucun accès ciblé accordé";
+                entries[i+1]=labels.get(pkg)+"\n"+pkg+"\n"+status+"\n"+rows.get(pkg);
+            }
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||!securityResumed||request!=permissionsRequest)return;
                 new AlertDialog.Builder(this).setTitle(getString(R.string.ui_security_apps_title))

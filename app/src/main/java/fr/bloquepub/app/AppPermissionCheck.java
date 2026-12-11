@@ -30,6 +30,23 @@ final class AppPermissionCheck {
         return declared.isEmpty() ? "" : "\nAccès spéciaux déclarés (activation non vérifiée) : "+String.join(", ",declared)
                 + ". Vérifiez les paramètres Android si nécessaire.";
     }
+    /** Display-only grouping, not a risk score or malware verdict. */
+    static int reviewGroup(Observation observation, String special) {
+        if (observation == null || !observation.known) return 1;
+        return observation.granted > 0 || (special != null && !special.isEmpty()) ? 0 : 2;
+    }
+    static String safeLabel(CharSequence label, String fallback) {
+        if (label == null) return fallback;
+        StringBuilder out = new StringBuilder();
+        label.codePoints().limit(120).forEach(cp -> {
+            int type = Character.getType(cp);
+            if (type != Character.CONTROL && type != Character.FORMAT
+                    && type != Character.LINE_SEPARATOR && type != Character.PARAGRAPH_SEPARATOR)
+                out.appendCodePoint(cp);
+        });
+        String text = out.toString().trim();
+        return text.isEmpty() ? fallback : text;
+    }
     static Observation unknown() { return new Observation(false, 0, 0, "Permissions non vérifiables."); }
     private static Observation empty() { return new Observation(true, 0, 0, "Aucune permission ciblée déclarée."); }
     static String describe(String[] names, int[] flags, int grantedMask) { return inspect(names, flags, grantedMask).detail; }
