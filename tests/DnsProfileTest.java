@@ -22,7 +22,9 @@ public final class DnsProfileTest {
             result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);if(calls.size()==1)throw new SocketTimeoutException();return good;});
             ok(result==good);ok(calls.size()==2);ok(calls.get(0).equals(primary));String secondary=calls.get(1);ok(!primary.equals(secondary));
             if(profile==Net.DnsProfile.STANDARD){ok(primary.equals("https://cloudflare-dns.com/dns-query"));ok(secondary.equals("https://dns.google/dns-query"));}
-            else{ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://doh.cleanbrowsing.org/doh/security-filter/"));}
+            else if(profile==Net.DnsProfile.PROTECTIVE_CANDIDATE){ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://doh.cleanbrowsing.org/doh/security-filter/"));}
+            else if(profile==Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE){ok(primary.equals("https://security.cloudflare-dns.com/dns-query"));ok(secondary.equals("https://dns.quad9.net/dns-query"));}
+            else throw new AssertionError("Unexpected DNS profile");
             for(int code:new int[]{0,2,3,5}){
                 calls.clear();byte[] negative=Dns.error(q,Dns.question(q),code);
                 result=Net.resolveProfile(q,profile,budget,(url,query,b)->{calls.add(url);return negative;});
