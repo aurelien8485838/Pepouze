@@ -46,6 +46,84 @@ final class DohRecipe {
                       .append(java.net.InetAddress.getAllByName(host).length).append('\n');
             }catch(Exception e){report.append("bootstrap failed ").append(host).append(' ').append(e.getClass().getSimpleName()).append('\n');}
         }
+        int quadBenign=0,quadProtection=0,quadRouting=0;
+        final String quad="https://dns.quad9.net/dns-query";
+        final String cloud="https://security.cloudflare-dns.com/dns-query";
+        for(String name:new String[]{"example.com","www.iana.org"}){
+            for(int type:new int[]{1,28}){
+                try{
+                    byte[] q=query(name,type);
+                    byte[] answer=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,true);
+                    if((answer[3]&15)!=0||((answer[6]&255)<<8|(answer[7]&255))==0)
+                        throw new java.io.IOException("no positive answer");
+                    quadBenign++;
+                    report.append("PASS");
+                }catch(Exception e){report.append("FAIL ").append(e.getClass().getSimpleName());}
+                report.append(" Quad9 benign ").append(name).append(" type=").append(type).append('\n');
+            }
+        }
+        // Quad9 documents its own blocked demonstration hostname. Require a
+        // positive unfiltered control to distinguish a real policy NXDOMAIN.
+        for(int type:new int[]{1,28}){
+            try{
+                byte[] q=query("blocked.quad9.net",type);
+                byte[] a=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,true);
+                byte[] b=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                if((a[3]&15)!=3||a[6]!=0||a[7]!=0||(b[3]&15)!=0||((b[6]&255)<<8|(b[7]&255))==0)
+                    throw new java.io.IOException("differential not demonstrated");
+                quadProtection++;
+                report.append("PASS");
+            }catch(Exception e){report.append("INCONCLUSIVE ").append(e.getClass().getSimpleName());}
+            report.append(" Quad9 protection type=").append(type).append('\n');
+        }
+        for(String name:new String[]{"example.com","blocked.quad9.net"}){
+            try{
+                byte[] q=query(name,1);
+                java.util.List<String> calls=new java.util.ArrayList<>();
+                byte[] a=Net.resolveProfile(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,new Net.Budget(12000),(url,request,budget)->{
+                    calls.add(url);
+                    if(url.equals(cloud))throw new java.net.SocketTimeoutException("injected primary outage");
+                    if(!url.equals(quad))throw new java.io.IOException("unexpected route");
+                    return Net.exchangeDns(url,request,budget);
+                });
+                int count=((a[6]&255)<<8)|(a[7]&255);
+                if(!calls.equals(java.util.Arrays.asList(cloud,quad))||
+                    !(name.equals("example.com")?((a[3]&15)==0&&count>0):((a[3]&15)==3&&count==0)))
+                    throw new java.io.IOException("failover verification failed");
+                quadRouting++;
+                report.append("PASS Quad9 real failover ").append(name).append('\n');
+            }catch(Exception e){report.append("FAIL Quad9 failover ").append(e.getClass().getSimpleName()).append('\n');}
+        }
+        try{
+            byte[] q=query("example.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            boolean failed=false;
+            try{
+                Net.resolveProfile(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,new Net.Budget(12000),(url,request,budget)->{
+                    calls.add(url);throw new java.io.IOException("injected outage");
+                });
+            }catch(java.io.IOException expected){failed=true;}
+            if(!failed||!calls.equals(java.util.Arrays.asList(cloud,quad)))
+                throw new java.io.IOException("unexpected fallback");
+            quadRouting++;
+            report.append("PASS Quad9 dual outage; no unfiltered route\n");
+        }catch(Exception e){report.append("FAIL Quad9 dual outage ").append(e.getClass().getSimpleName()).append('\n');}
+        try{
+            byte[] q=query("malware.testcategory.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            byte[] a=Net.resolveProfile(q,Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,new Net.Budget(12000),(url,request,budget)->{
+                calls.add(url);
+                if(!url.equals(cloud))throw new java.io.IOException("unexpected policy retry");
+                return Net.exchangeDns(url,request,budget);
+            });
+            if(!substitution(q,a,new int[]{0,0,0,0})||!calls.equals(java.util.Collections.singletonList(cloud)))
+                throw new java.io.IOException("policy response not preserved");
+            quadRouting++;
+            report.append("PASS Cloudflare policy preserved in Quad9 candidate\n");
+        }catch(Exception e){report.append("FAIL Quad9 policy route ").append(e.getClass().getSimpleName()).append('\n');}
+        report.append("Quad9 benign=").append(quadBenign).append("/4 protection=").append(quadProtection).append("/2 routing=").append(quadRouting).append("/4\n");
+        if(quadBenign==4&&quadProtection==2&&quadRouting==4)report.append("PEPOUZ_QUAD9_CANDIDATE_PASS\n");
+        else report.append("PEPOUZ_QUAD9_CANDIDATE_INCONCLUSIVE\n");
         int primaryBenign=0, backupBenign=0, primaryProtection=0, backupProtection=0;
         for(boolean secondary:new boolean[]{false,true}){
             for(String name:new String[]{"example.com","www.iana.org"}){

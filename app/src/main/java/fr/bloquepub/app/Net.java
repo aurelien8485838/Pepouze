@@ -92,7 +92,8 @@ final class Net {
      * exception semantics and profile-scoped cache/health are complete. */
     enum DnsProfile {
         STANDARD("https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"),
-        PROTECTIVE_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/");
+        PROTECTIVE_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/"),
+        PROTECTIVE_QUAD9_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://dns.quad9.net/dns-query");
         private final String primary, secondary;
         DnsProfile(String primary,String secondary){this.primary=primary;this.secondary=secondary;}
     }
