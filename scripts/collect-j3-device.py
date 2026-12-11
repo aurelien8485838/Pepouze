@@ -47,7 +47,40 @@ def installed_apk_hash(package):
     return match.group(1)
 
 
-def collect(package, samples, interval, expected_sha256):
+def process_cpu(text, package):
+    # dumpsys cpuinfo reports a percentage over its own observation window,
+    # possibly >100% on multicore devices. No other process is retained.
+    matches = re.findall(r"(?m)^\s*([0-9]+(?:\.[0-9]+)?)%\s+\d+/"
+                         + re.escape(package) + r":\s", text)
+    if len(matches) != 1:
+        return None
+    value = float(matches[0])
+    return value if 0 <= value <= 100000 else None
+
+
+def battery_state(text):
+    # Device-wide context only, NOT application power attribution.
+    fields = {}
+    for key in ("level", "scale", "temperature", "voltage", "status"):
+        match = re.findall(r"(?m)^\s*" + key + r":\s*(-?\d+)\s*$", text)
+        if len(match) == 1:
+            fields[key] = int(match[0])
+    if not (0 <= fields.get("level", -1) <= fields.get("scale", 0)
+            and fields.get("scale", 0) > 0):
+        return None
+    return {"level": fields["level"], "scale": fields["scale"],
+            "temperature_tenths_c": fields.get("temperature"),
+            "voltage_mv": fields.get("voltage"), "android_status": fields.get("status")}
+
+
+def optional_observation(reader, *args):
+    try:
+        return reader(adb(*args))
+    except (RuntimeError, OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def collect(package, samples, interval, expected_sha256, extended=False):
     require_physical()
     sdk = int(adb("shell", "getprop", "ro.build.version.sdk"))
     abi = adb("shell", "getprop", "ro.product.cpu.abi")
@@ -60,16 +93,34 @@ def collect(package, samples, interval, expected_sha256):
     if installed_apk_hash(package) != expected_sha256:
         raise RuntimeError("Installed APK does not match expected SHA256")
     observations = []
+    cpu = []
+    first_pid = None
+    battery_start = optional_observation(battery_state, "shell", "dumpsys", "battery") if extended else None
+    started = time.monotonic()
     for index in range(samples):
-        if not adb("shell", "pidof", package):
+        pid = adb("shell", "pidof", package)
+        if not pid:
             raise RuntimeError("Application process not running")
+        if extended:
+            if not re.fullmatch(r"[1-9][0-9]*", pid):
+                raise RuntimeError("Expected one main process")
+            if first_pid is None:
+                first_pid = pid
+            elif first_pid != pid:
+                raise RuntimeError("Application restarted during observations")
         observations.append(pss(adb("shell", "dumpsys", "meminfo", package)))
+        if extended:
+            cpu.append(optional_observation(lambda text: process_cpu(text, package),
+                                            "shell", "dumpsys", "cpuinfo"))
         if index + 1 < samples:
             time.sleep(interval)
     if installed_apk_hash(package) != expected_sha256:
         raise RuntimeError("Installed APK changed during observations")
-    return {
-        "schema": "pepouz-j3-device-v2",
+    battery_end = optional_observation(battery_state, "shell", "dumpsys", "battery") if extended else None
+    if extended and adb("shell", "pidof", package) != first_pid:
+        raise RuntimeError("Application restarted during observations")
+    result = {
+        "schema": "pepouz-j3-device-v3" if extended else "pepouz-j3-device-v2",
         "apk_sha256": expected_sha256,
         "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "sdk": sdk, "abi": abi, "package": package,
@@ -81,6 +132,19 @@ def collect(package, samples, interval, expected_sha256):
         "unverified": ["VPN packet routing", "filter effectiveness", "battery impact",
                        "latency", "accessibility"],
     }
+    if extended:
+        values = [v for v in cpu if v is not None]
+        result["extended"] = {
+            "duration_seconds": round(time.monotonic()-started, 3),
+            "cpu_percent_samples": cpu,
+            "cpu_percent_max": max(values) if values else None,
+            "cpu_method": "Android dumpsys cpuinfo; platform-defined observation windows; main process only",
+            "battery_device_start": battery_start,
+            "battery_device_end": battery_end,
+            "battery_method": "device-wide context only; USB charging may distort levels; no app-specific energy claim",
+            "process_continuity_at_samples": True,
+        }
+    return result
 
 
 def main():
@@ -91,12 +155,13 @@ def main():
     parser.add_argument("--output", type=pathlib.Path, required=True)
     parser.add_argument("--apk-sha256", required=True)
     parser.add_argument("--consent", action="store_true", required=True)
+    parser.add_argument("--extended", action="store_true", help="Collect optional CPU and device-wide battery context")
     args = parser.parse_args()
     if not 1 <= args.samples <= 60 or not 1 <= args.interval <= 60:
         parser.error("samples and interval must be between 1 and 60")
     if not re.fullmatch(r"[0-9a-f]{64}", args.apk_sha256):
         parser.error("Expected lowercase SHA256 of the exact candidate APK")
-    report = collect(args.package, args.samples, args.interval, args.apk_sha256)
+    report = collect(args.package, args.samples, args.interval, args.apk_sha256, args.extended)
     data = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode()
     with args.output.open("xb") as target:
         target.write(data)

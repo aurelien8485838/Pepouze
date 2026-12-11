@@ -55,6 +55,36 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(report["status"], "OBSERVATIONS_ONLY")
         self.assertIn("battery impact", report["unverified"])
 
+    def test_cpu_exact_process(self):
+        self.assertEqual(m.process_cpu("  3.2% 12/"+PKG+": 2% user\n 99% 22/"+PKG+".test: 99% user", PKG), 3.2)
+        self.assertEqual(m.process_cpu("  135% 12/"+PKG+": 130% user", PKG), 135)
+        self.assertIsNone(m.process_cpu("  8% 12/"+PKG+".test: 8% user", PKG))
+        self.assertIsNone(m.process_cpu("  8% 12/"+PKG+": 8% user\n 9% 13/"+PKG+": 9% user", PKG))
+
+    def test_battery_context(self):
+        self.assertEqual(m.battery_state(" level: 50\n scale: 100\n temperature: 320\n voltage: 4000\n status: 2"),
+                         {"level":50,"scale":100,"temperature_tenths_c":320,"voltage_mv":4000,"android_status":2})
+        self.assertIsNone(m.battery_state("level: 100\nscale: 0"))
+        self.assertIsNone(m.battery_state("level: 101\nscale: 100"))
+
+    def test_extended(self):
+        battery="level: 90\nscale: 100\nstatus: 2"
+        with patch.object(m,"require_physical"),patch.object(m,"installed_apk_hash",return_value=HASH),patch.object(m,"adb",side_effect=["35","arm64-v8a","versionCode=42",battery,"123","TOTAL PSS: 20000"," 4.5% 123/"+PKG+": 4% user",battery,"123"]):
+            result=m.collect(PKG,1,1,HASH,True)
+        self.assertEqual(result["schema"],"pepouz-j3-device-v3")
+        self.assertEqual(result["extended"]["cpu_percent_samples"],[4.5])
+        self.assertEqual(result["extended"]["battery_device_start"]["level"],90)
+        self.assertIn("battery impact",result["unverified"])
+
+    def test_extended_restart(self):
+        with patch.object(m,"require_physical"),patch.object(m,"installed_apk_hash",return_value=HASH),patch.object(m,"adb",side_effect=["35","arm64-v8a","versionCode=42","unknown","123","TOTAL PSS: 20000","unknown","unknown","456"]):
+            with self.assertRaisesRegex(RuntimeError,"restarted"):
+                m.collect(PKG,1,1,HASH,True)
+
+    def test_optional_unavailable(self):
+        with patch.object(m,"adb",side_effect=RuntimeError("unavailable")):
+            self.assertIsNone(m.optional_observation(m.battery_state,"shell","dumpsys","battery"))
+
     def test_wrong_apk(self):
         with patch.object(m, "require_physical"), patch.object(m, "adb", side_effect=["35", "arm64-v8a", " versionCode=42"]), patch.object(m, "installed_apk_hash", return_value="b" * 64):
             with self.assertRaisesRegex(RuntimeError, "does not match"):
