@@ -108,10 +108,14 @@ final class Net {
         return protectiveUpstream(admission,Net::exchangeDns);
     }
     static Resolver.Upstream protectiveUpstream(H4Admission.Outcome admission,DnsExchange exchange) throws IOException {
-        if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW)
+        return protectiveUpstream(admission,DnsProfile.PROTECTIVE_CANDIDATE,exchange);
+    }
+    static Resolver.Upstream protectiveUpstream(H4Admission.Outcome admission,DnsProfile profile,DnsExchange exchange) throws IOException {
+        if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW ||
+           (profile!=DnsProfile.PROTECTIVE_CANDIDATE && profile!=DnsProfile.PROTECTIVE_QUAD9_CANDIDATE))
             throw new IOException("Profil de sécurité non qualifié");
         java.util.Objects.requireNonNull(exchange);
-        return q->resolveProfile(q,DnsProfile.PROTECTIVE_CANDIDATE,new Budget(12000),exchange);
+        return q->resolveProfile(q,profile,new Budget(12000),exchange);
     }
     /** Testable failover; no per-query parallel transmission, no plaintext fallback.
      * A valid DNS refusal/negative from a protective provider may be a policy decision.

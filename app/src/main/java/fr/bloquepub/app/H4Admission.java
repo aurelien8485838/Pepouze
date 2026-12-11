@@ -10,6 +10,9 @@ final class H4Admission {
     // only; policy, integrated VPN routing and release review remain separate.
     private static final boolean PRIMARY_ANDROID_QUALIFIED = true;
     private static final boolean BACKUP_ANDROID_QUALIFIED = true;
+    // CI245, 48797751741: Quad9 DoT 10/10 including real failover and
+    // positive independent block controls. Select for integrated debug recipe.
+    private static final boolean QUAD9_ANDROID_QUALIFIED = true;
     // CI183 (48308621355, 629e316f): 44/44, real TUN UDP/TCP v4/v6,
     // protected/standard/protected transitions and lifecycle; injected failover
     // tested separately at resolver level. Physical qualification remains J3.
@@ -19,7 +22,7 @@ final class H4Admission {
         POLICY_QUALIFIED && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED && ROUTING_QUALIFIED;
     private H4Admission() {}
     static boolean routeEnabled(boolean debugRecipe) {
-        return APPROVED_ROUTE || (debugRecipe && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED);
+        return APPROVED_ROUTE || (debugRecipe && PRIMARY_ANDROID_QUALIFIED && QUAD9_ANDROID_QUALIFIED);
     }
     static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent, boolean debugRecipe)
             throws java.io.IOException {
@@ -27,7 +30,8 @@ final class H4Admission {
         if (exceptionsPresent) return q->{throw new java.io.IOException("Exceptions DNS incompatibles");};
         if (APPROVED_ROUTE) return tunnelUpstream(securityRequested,exceptionsPresent);
         // Debug recipe only: bypass pending policy/release gates, not provider qualification.
-        return Net.protectiveUpstream(evaluateV12(true,false,true,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,true));
+        return Net.protectiveUpstream(evaluateV12(true,false,true,PRIMARY_ANDROID_QUALIFIED,QUAD9_ANDROID_QUALIFIED,true),
+            Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,Net::exchangeDns);
     }
     static Resolver.Upstream tunnelUpstream(boolean securityRequested, boolean exceptionsPresent)
             throws java.io.IOException {

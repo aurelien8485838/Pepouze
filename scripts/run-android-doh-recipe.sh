@@ -141,7 +141,7 @@ test -s evidence/doh.txt
 cat evidence/doh.txt
 grep -Fx 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
 # Candidate must report an explicit verdict; never treat an inconclusive alternative as admitted.
-grep -Ex 'PEPOUZ_QUAD9_CANDIDATE_(PASS|INCONCLUSIVE)' evidence/doh.txt
+grep -Fx 'PEPOUZ_QUAD9_CANDIDATE_PASS' evidence/doh.txt
 
 # Full VPN lifecycle: ordinary Android consent, no privileged grant.
 if grep -Fxq 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt; then
