@@ -21,11 +21,13 @@ class RecipeTests(unittest.TestCase):
             setattr(self.a,("probe" if n=="probe_apk" else n)+"_sha256",m.sha(path))
         self.calls=[]
         self.valid_latency=True
+        self.probe_identity=self.a.probe_sha256
+        self.corpus_identity="a"*64
         def run(script,*args):
             self.calls.append(script)
             path=Path(args[args.index("--output")+1])
-            report={"status":"INSTALLED_NOT_QUALIFIED"} if script.startswith("install") else (
-                {"status":"FIXED_PROBES_PASS","passed":24,"expected":24,"latency_us":{"test":1} if self.valid_latency else None} if script.startswith("run-j3") else
+            report={"status":"INSTALLED_NOT_QUALIFIED","apk_sha256":self.a.apk_sha256,"candidate_sha256":"a"*64} if script.startswith("install") else (
+                {"status":"FIXED_PROBES_PASS","apk_sha256":self.a.apk_sha256,"probe_sha256":self.probe_identity,"candidate_sha256":self.corpus_identity,"passed":24,"expected":24,"latency_us":{"test":1} if self.valid_latency else None} if script.startswith("run-j3") else
                 {"status":"OBSERVATIONS_ONLY","apk_sha256":self.a.apk_sha256})
             path.write_text(json.dumps(report))
         self.addCleanup(patch.stopall)
@@ -45,6 +47,14 @@ class RecipeTests(unittest.TestCase):
         with self.assertRaises(ValueError):m.recipe(self.a)
         self.assertFalse(self.calls)
         self.assertFalse(self.a.output.exists())
+    def test_wrong_probe_identity(self):
+        self.probe_identity="b"*64
+        with self.assertRaises(ValueError):m.recipe(self.a,lambda _: "READY")
+        self.assertEqual(json.loads((self.a.output/"recipe-index.json").read_text())["status"],"INCOMPLETE")
+    def test_wrong_corpus_identity(self):
+        self.corpus_identity="b"*64
+        with self.assertRaises(ValueError):m.recipe(self.a,lambda _: "READY")
+        self.assertEqual(json.loads((self.a.output/"recipe-index.json").read_text())["status"],"INCOMPLETE")
     def test_missing_latency(self):
         self.valid_latency=False
         with self.assertRaises(ValueError):m.recipe(self.a,lambda _: "READY")
