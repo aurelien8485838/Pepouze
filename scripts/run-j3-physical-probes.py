@@ -77,7 +77,7 @@ def qualify(a):
         if dev.installed_apk_hash(PROBE)!=a.probe_sha256:raise ValueError("existing probe mismatch")
     else:
         if sha(a.probe_apk)!=a.probe_sha256:raise ValueError("probe changed")
-        command("adb","install",a.probe_apk)
+        command("adb","install","--no-reinstall",a.probe_apk)
     if dev.installed_apk_hash(PROBE)!=a.probe_sha256:raise ValueError("installed probe mismatch")
     command("adb","shell","am","force-stop",PROBE)
     command("adb","shell","am","start","-W","-a","live-ads","-n",PROBE+"/fr.bloquepub.app.VpnProbeActivity")
