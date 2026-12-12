@@ -21,6 +21,8 @@ def main(argv=None):
     for name in ("source", "key-sha256", "body-sha256", "psl-sha256", "manifest-url", "body-url"):
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--floor", required=True, type=int)
+    parser.add_argument("--network-label", choices=("network-1", "network-2"), default=None,
+                        help="Operator-assigned label; does not prove network independence")
     parser.add_argument("--allow-network", required=True, action="store_true")
     parser.add_argument("--allow-short-cache-candidate", action="store_true",
                         help="Technical candidate only: max-age <=300, Age still zero")
@@ -56,6 +58,12 @@ def main(argv=None):
                   "technical_checks": "passed", "operational_approval": False,
                   "hosting_policy": "short-cache-candidate-age-zero" if args.allow_short_cache_candidate else "strict-no-store",
                   "source": args.source, "advertising": result,
+                  "network_label": args.network_label,
+                  "network_independence_verified": False,
+                  "checked_at_utc_ms": time.time_ns() // 1000000,
+                  "reviewed_body_sha256": args.body_sha256,
+                  "reviewed_key_sha256": args.key_sha256,
+                  "reviewed_psl_sha256": args.psl_sha256,
                   "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
                   "body_url": args.body_url, "manifest_url": args.manifest_url,
                   "previous_floor": args.floor,
