@@ -68,6 +68,25 @@ class CandidateTest(unittest.TestCase):
         self.assertGreater(report["checked_at_utc_ms"],0)
         self.assertFalse(report["operational_approval"])
 
+    def test_compare_network_reports(self):
+        first = self.run_candidate("pair-one", **{"network-label":"network-1"})
+        second = self.run_candidate("pair-two", **{"network-label":"network-2"})
+        out = self.root / "pair.json"
+        m.main(["compare","--first",str(first),"--second",str(second),"--output",str(out)])
+        result = json.loads(out.read_text())
+        self.assertEqual(result["status"],"MATCHING_REPORTS_ONLY")
+        self.assertFalse(result["operational_approval"])
+        self.assertFalse(result["network_independence_verified"])
+        a, b = json.loads(first.read_text()), json.loads(second.read_text())
+        now = time.time_ns() // 1000000
+        for changes in ({"network_label":"network-1"}, {"reviewed_key_sha256":"0"*64},
+                        {"manifest_sha256":"0"*64}, {"operational_approval":True},
+                        {"checked_at_utc_ms":now+1000}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                m.compare_reports(a,dict(b,**changes),now)
+        with self.assertRaises(ValueError):
+            m.compare_reports(a,b,a["advertising"]["expires_ms"])
+
     def test_exact_candidate(self):
         report = json.loads(self.run_candidate("valid").read_text())
         self.assertEqual(report["advertising"]["sequence"],2)
