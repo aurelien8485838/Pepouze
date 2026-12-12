@@ -27,7 +27,9 @@ class SetupTest(unittest.TestCase):
         def acquire(psl,pin,out):
             out.mkdir()
             (out/"candidate.txt").write_bytes(b"synthetic test")
-            return {"source_sha256":"b"*64,"candidate_sha256":"c"*64,"conversion":{"candidate_domains":1}}
+            (out/"ATTRIBUTION.txt").write_text("Synthetic attribution for tests",encoding="utf-8")
+            return {"source_sha256":"b"*64,"candidate_sha256":m.sha(out/"candidate.txt"),
+                    "conversion":{"candidate_domains":1},"redistribution_authorized":False}
         self.acq.acquire.side_effect=acquire
         self.calls=[]
         self.remote={}
@@ -63,11 +65,23 @@ class SetupTest(unittest.TestCase):
         self.assertTrue(self.installed())
         self.assertEqual(r["status"],"INSTALLED_NOT_QUALIFIED")
         self.assertFalse(r["vpn_started"])
+        self.assertEqual(r["source_attribution"],"Synthetic attribution for tests")
+        self.assertFalse(r["source_review"]["redistribution_authorized"])
+        self.assertTrue(any(c[:3]==("adb","install","--no-reinstall") for c in self.calls))
         self.assertFalse(r["operational_approval"])
         self.assertEqual(set(self.remote),set(m.FILES))
         self.assertTrue(self.a.output.is_file())
         self.assertTrue(any("files/live-ads-input/vpn-recipe-enabled" in c for c in self.calls))
         self.assertFalse(any("uninstall" in c or "-r" in c or "am" in c for c in self.calls))
+    def test_candidate_changed(self):
+        original=self.acq.acquire.side_effect
+        def changed(psl,pin,out):
+            result=original(psl,pin,out)
+            (out/"candidate.txt").write_bytes(b"changed")
+            return result
+        self.acq.acquire.side_effect=changed
+        with self.assertRaises(ValueError):m.install(self.a)
+        self.assertFalse(self.installed())
     def test_wrong_digest(self):
         self.a.apk_sha256="0"*64
         with self.assertRaises(ValueError):m.install(self.a)

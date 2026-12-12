@@ -54,6 +54,13 @@ def install(a):
             raise ValueError("APK snapshot mismatch")
         candidate=root/"candidate"
         report=acquisition.acquire(a.psl,a.psl_sha256,candidate)
+        # Preserve the source declaration and conversion review before the
+        # temporary acquisition directory disappears. No private key in evidence.
+        attribution=(candidate/"ATTRIBUTION.txt").read_text(encoding="utf-8")
+        if not attribution.strip() or len(attribution.encode("utf-8"))>65536:
+            raise ValueError("invalid attribution evidence")
+        if sha(candidate/"candidate.txt")!=report["candidate_sha256"]:
+            raise ValueError("candidate digest mismatch")
         private=root/"temporary-private.pem"
         public=root/"public.pem"
         signed=root/"signed"
@@ -72,8 +79,9 @@ def install(a):
         if "package:"+PKG in device.adb("shell","pm","list","packages",PKG).splitlines():
             raise ValueError("experimental package appeared during preparation")
         # No replacement, no uninstall, no automatic consent or VPN launch.
-        # Explicit -r is forbidden; verify the installed digest before writes.
-        run("adb","install",apk)
+        # Modern adb defaults to reinstall; explicitly opt out. Unsupported
+        # platform-tools must fail closed instead of retrying with replacement.
+        run("adb","install","--no-reinstall",apk)
         if device.installed_apk_hash(PKG)!=a.apk_sha256:
             raise ValueError("installed APK mismatch")
         try:
@@ -94,6 +102,7 @@ def install(a):
             raise
         result={"schema":"pepouz-physical-setup-v1","apk_sha256":a.apk_sha256,
                 "source_sha256":report["source_sha256"],"candidate_sha256":report["candidate_sha256"],
+                "source_review":report,"source_attribution":attribution,
                 "rules":report["conversion"]["candidate_domains"],"expires_ms":expiry,
                 "assets_sha256":{n:sha(signed/n) for n in FILES},
                 "status":"INSTALLED_NOT_QUALIFIED","operational_approval":False,
