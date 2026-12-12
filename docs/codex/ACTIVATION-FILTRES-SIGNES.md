@@ -62,3 +62,26 @@ Le bootstrap accepte désormais une configuration publicitaire seule (`security=
 Ordre de mise en service : revue des droits et du corpus exact ; génération de la clé officielle hors ligne avec `scripts/create-ads-signing-key.py` ; préparation avec `scripts/prepare-j3-offline-delivery.py` ; autorisation distincte du dépôt des deux fichiers publics ; vérification distante avec `scripts/check-j3-operational-candidate.py` depuis deux réseaux indépendants ; revue du bootstrap et de ses trois assets ; qualification APK et autorisation de distribution. Le cache court est seulement un candidat technique, pas une admission automatique. Le DNS protecteur exige sa propre admission. Aucune clé privée dans GitHub, dans l’APK ou dans une conversation.
 
 Ne pas activer `APPROVED` sur la seule foi d’un rapport technique. En l’absence des preuves et de la clé opérateur, conserver le verrou. La variante expérimentale permet les essais sans autoriser une distribution officielle.
+
+## Dossier opérateur initial — 12 décembre 2026
+
+Preuve CI 271, commit fa36fc65 : 6540 règles Ads signées chargées sur émulateur ; réussite après relance du transport Control D, mais deux démonstrations de filtrage non concluantes. Aucun fournisseur supplémentaire admis. Cette preuve ne qualifie ni les droits du snapshot futur ni son hébergement.
+
+### Acquisition et attribution
+
+Source déclarée : https://adaway.org/hosts.txt ; dépôt amont https://github.com/AdAway/adaway.github.io/blob/master/hosts.txt ; auteurs déclarés Kicelo et Dominik Schuermann. Licence déclarée CC BY 3.0, texte https://creativecommons.org/licenses/by/3.0/legalcode.en ; conserver les avis originaux, identifier le corpus et les auteurs/parties d'attribution, lier la source et la licence, indiquer la normalisation et la déduplication en domaines exacts sans extension de portée. Ne pas imposer de restriction supplémentaire sur la réutilisation autorisée par la licence. La déclaration ne prouve pas les droits de tous les contributeurs ; revoir provenance et avis du snapshot exact avant diffusion.
+
+Le dossier interne de revue doit conserver source.hosts, candidate.txt, ATTRIBUTION.txt et review.json produits par acquire-j3-adaway.py, le PSL et son empreinte approuvée, la décision de revue datée et le lien entre le SHA256 candidat approuvé et le SHA256 du corps effectivement signé. Prévoir une attribution accessible avec l'APK et auprès des deux fichiers publics, sans modifier les octets signés. Les rapports internes et la clé privée ne sont pas des fichiers à publier.
+
+### Préparation opérateur Windows
+
+Depuis le checkout de développement, avec Python et OpenSSL disponibles (vérifier avec py -3 --version et openssl version), préparer un dossier de travail hors checkout. Les chemins ci-dessous sont des exemples à adapter. Créer le dossier parent avant les commandes ; les sous-dossiers de sortie doivent être inexistants.
+
+```powershell
+py -3 scripts/acquire-j3-adaway.py --allow-network --psl C:\Pepouz-J3\public_suffix_list.dat --psl-sha256 EMPREINTE_PSL_APPROUVEE --output C:\Pepouz-J3\candidate
+py -3 scripts/create-ads-signing-key.py --private-dir C:\Pepouz-J3\private --public-dir C:\Pepouz-J3\public-review
+```
+
+La première commande exige le PSL obtenu et revu indépendamment ; la seconde est interactive, sur poste de confiance hors ligne, et ne doit être réalisée qu'une fois pour cette chaîne. Ne transmettre que le dossier public-review ; protéger et sauvegarder hors ligne le dossier privé. Ne jamais coller la phrase secrète dans le terminal comme argument ni la communiquer.
+
+Après revue effective des droits, du corps et des ancres, renseigner les empreintes approuvées et les URL HTTPS fixes retenues dans prepare-j3-offline-delivery.py. Séquence 1 / plancher 0 uniquement pour une nouvelle chaîne ; validité initiale 14 jours. Ne pas publier les fichiers ni intégrer l'overlay avant accord distinct et contrôles sur deux réseaux. Ne pas lancer le compte à rebours du manifeste avant que la distribution soit prête. Le paquet produit n'est pas une admission ; les portes APPROVED et APPROVED_ROUTE restent verrouillées.
