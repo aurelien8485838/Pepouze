@@ -50,9 +50,14 @@ def prepare(a):
         for name,digest in report["assets_sha256"].items():
             if sha(distribution/name)!=digest or sha(overlay/"assets"/name)!=digest:
                 raise ValueError("package mismatch")
+        if report["verification"]["sequence"]!=a.sequence or report["verification"]["expires_ms"]!=expires:
+            raise ValueError("signed sequence or expiry differs from requested delivery")
         index={"schema":"pepouz-j3-offline-delivery-v1","operational_approval":False,
                "source":a.source,"sequence":a.sequence,"previous_floor":a.floor,
-               "assets_sha256":report["assets_sha256"],"expires_ms":report["verification"]["expires_ms"] if "expires_ms" in report["verification"] else expires,
+               "assets_sha256":report["assets_sha256"],"expires_ms":report["verification"]["expires_ms"],
+               "reviewed_body_sha256":a.body_sha256,"reviewed_key_sha256":a.public_key_sha256,
+               "reviewed_psl_sha256":a.psl_sha256,"manifest_url":report["manifest_url"],"body_url":report["body_url"],
+               "bootstrap_review_sha256":report["bootstrap_review_sha256"],
                "publication_authorized":False,
                "next":"qualify HTTPS distribution on two networks; independently approve rights, DNS and trust before activation"}
         (root/"delivery-review.json").write_text(json.dumps(index,indent=2,sort_keys=True)+"\n",encoding="utf-8")
