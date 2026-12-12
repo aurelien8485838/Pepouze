@@ -112,6 +112,34 @@ final class DohRecipe {
         report.append("Control D benign=").append(controlDBenign).append("/4 routing=").append(controlDRouting).append("/2\n");
         if(controlDBenign==4&&controlDRouting==2)report.append("PEPOUZ_CONTROLD_TRANSPORT_PASS\n");
         else report.append("PEPOUZ_CONTROLD_TRANSPORT_INCONCLUSIVE\n");
+        // Fixed harmless public demonstration names only; no connection to
+        // returned addresses. Third-party test names are exploratory, not a
+        // promise that Control D includes them in its malware preset.
+        int controlDProtection=0;
+        for(String name:new String[]{"malware.testcategory.com","isitblocked.org"}){
+            try{
+                byte[] q=query(name,1);
+                byte[] filtered=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CONTROLD_CANDIDATE,true);
+                byte[] control=Net.probeEndpoint(q,Net.DnsProfile.STANDARD,false);
+                boolean positive=(control[3]&15)==0&&Dns.u16(control,6)>0&&
+                    !substitution(q,control,new int[]{0,0,0,0});
+                boolean blocked=((filtered[3]&15)==3&&Dns.u16(filtered,6)==0)||
+                    substitution(q,filtered,new int[]{0,0,0,0});
+                report.append("Control D differential ").append(name)
+                    .append(" control_positive=").append(positive)
+                    .append(" filtered_rcode=").append(filtered[3]&15)
+                    .append(" filtered_answers=").append(Dns.u16(filtered,6)).append('\n');
+                if(positive&&blocked){
+                    controlDProtection++;
+                    report.append("PASS Control D demonstration ").append(name).append('\n');
+                }else report.append("INCONCLUSIVE Control D demonstration ").append(name).append('\n');
+            }catch(Exception e){
+                report.append("INCONCLUSIVE Control D demonstration ").append(quadDiagnostic(e)).append('\n');
+            }
+        }
+        report.append("Control D demonstration differentials=").append(controlDProtection).append("/2\n");
+        // No admission marker: these names are not documented by Control D
+        // as mandatory block targets. Preserve the observed evidence only.
         // Transport evidence alone never admits a filtering provider.
         int quadBenign=0,quadProtection=0,quadRouting=0;
         final String quad="tls://dns.quad9.net:853";
