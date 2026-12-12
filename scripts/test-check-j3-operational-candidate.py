@@ -58,6 +58,16 @@ class CandidateTest(unittest.TestCase):
             m.main([v for k,x in args.items() for v in ("--"+k,str(x))]+["--allow-network"])
         return output
 
+    def test_labeled_network_evidence(self):
+        report = json.loads(self.run_candidate("network-one", **{"network-label":"network-1"}).read_text())
+        self.assertEqual(report["network_label"],"network-1")
+        self.assertFalse(report["network_independence_verified"])
+        self.assertEqual(report["reviewed_body_sha256"],sha(self.body))
+        self.assertEqual(report["reviewed_key_sha256"],sha(self.key))
+        self.assertEqual(report["reviewed_psl_sha256"],sha(self.psl))
+        self.assertGreater(report["checked_at_utc_ms"],0)
+        self.assertFalse(report["operational_approval"])
+
     def test_exact_candidate(self):
         report = json.loads(self.run_candidate("valid").read_text())
         self.assertEqual(report["advertising"]["sequence"],2)
