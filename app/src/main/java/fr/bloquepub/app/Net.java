@@ -93,7 +93,8 @@ final class Net {
     enum DnsProfile {
         STANDARD("https://cloudflare-dns.com/dns-query","https://dns.google/dns-query"),
         PROTECTIVE_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://doh.cleanbrowsing.org/doh/security-filter/"),
-        PROTECTIVE_QUAD9_CANDIDATE("https://security.cloudflare-dns.com/dns-query","tls://dns.quad9.net:853");
+        PROTECTIVE_QUAD9_CANDIDATE("https://security.cloudflare-dns.com/dns-query","tls://dns.quad9.net:853"),
+        PROTECTIVE_CONTROLD_CANDIDATE("https://security.cloudflare-dns.com/dns-query","https://freedns.controld.com/p1");
         private final String primary, secondary;
         DnsProfile(String primary,String secondary){this.primary=primary;this.secondary=secondary;}
     }
