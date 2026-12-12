@@ -49,12 +49,19 @@ def recipe(a,confirm=input):
             "--output",probes,"--consent-probes")
         run("collect-j3-device.py","--apk-sha256",a.apk_sha256,"--samples",a.samples,
             "--interval",a.interval,"--output",resources,"--consent","--extended")
+        sr=json.loads(setup.read_text(encoding="utf-8"))
         pr=json.loads(probes.read_text(encoding="utf-8"))
         rr=json.loads(resources.read_text(encoding="utf-8"))
         if pr.get("status")!="FIXED_PROBES_PASS" or pr.get("passed")!=24 or pr.get("expected")!=24 or not pr.get("latency_us"):
             raise ValueError("incomplete probe evidence")
         if rr.get("status")!="OBSERVATIONS_ONLY" or rr.get("apk_sha256")!=a.apk_sha256:
             raise ValueError("incomplete resource evidence")
+        if (sr.get("status")!="INSTALLED_NOT_QUALIFIED" or sr.get("apk_sha256")!=a.apk_sha256
+                or pr.get("apk_sha256")!=a.apk_sha256 or pr.get("probe_sha256")!=a.probe_sha256
+                or not re.fullmatch(r"[0-9a-f]{64}",str(sr.get("candidate_sha256","")))
+                or pr.get("candidate_sha256")!=sr.get("candidate_sha256")):
+            raise ValueError("inconsistent setup and probe identity")
+        index["candidate_sha256"]=sr["candidate_sha256"]
         index["status"]="FIXED_PROBES_AND_OBSERVATIONS_COMPLETE"
         return index
     finally:
