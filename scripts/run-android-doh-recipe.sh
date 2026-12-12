@@ -35,10 +35,22 @@ for attempt in $(seq 1 120); do
   sleep 2
 done
 test "$(timeout 5s adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+# Enable the disposable guest's normal network interfaces before DNS readiness.
+# Previously these commands ran only after the DNS preflight had succeeded.
+adb shell svc wifi enable
+adb shell svc data enable
+adb shell input keyevent 82
 # Boot complete does not imply network ready. Wait for actual guest resolution.
 # ICMP may be blocked; a parsed IPv4 address in ping output proves lookup only.
 ready=0
 for attempt in $(seq 1 30); do
+  if [ "$attempt" = 15 ]; then
+    # One bounded recovery on the CI emulator, never on a physical device.
+    adb shell svc wifi disable
+    sleep 2
+    adb shell svc wifi enable
+    adb shell svc data enable
+  fi
   : > evidence/guest-bootstrap.txt
   for host in security.cloudflare-dns.com doh.cleanbrowsing.org; do
     timeout 6s adb shell ping -c 1 -W 1 "$host" >> evidence/guest-bootstrap.txt 2>&1 || true
