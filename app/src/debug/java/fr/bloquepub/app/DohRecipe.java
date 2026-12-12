@@ -63,6 +63,56 @@ final class DohRecipe {
                       .append(java.net.InetAddress.getAllByName(host).length).append('\n');
             }catch(Exception e){report.append("bootstrap failed ").append(host).append(' ').append(e.getClass().getSimpleName()).append('\n');}
         }
+        int controlDBenign=0,controlDRouting=0;
+        final String controlD="https://freedns.controld.com/p1";
+        final String controlDPrimary="https://security.cloudflare-dns.com/dns-query";
+        for(String name:new String[]{"example.com","www.iana.org"}){
+            for(int type:new int[]{1,28}){
+                long start=android.os.SystemClock.elapsedRealtime();
+                try{
+                    byte[] q=query(name,type);
+                    byte[] answer=Net.probeEndpoint(q,Net.DnsProfile.PROTECTIVE_CONTROLD_CANDIDATE,true);
+                    if((answer[3]&15)!=0||Dns.u16(answer,6)==0)
+                        throw new java.io.IOException("no positive answer");
+                    controlDBenign++;
+                    report.append("PASS");
+                }catch(Exception e){report.append("FAIL ").append(quadDiagnostic(e));}
+                report.append(" Control D benign ").append(name).append(" type=").append(type)
+                      .append(" ms=").append(android.os.SystemClock.elapsedRealtime()-start).append('\n');
+            }
+        }
+        try{
+            byte[] q=query("example.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            byte[] answer=Net.resolveProfile(q,Net.DnsProfile.PROTECTIVE_CONTROLD_CANDIDATE,new Net.Budget(12000),(url,request,budget)->{
+                calls.add(url);
+                if(url.equals(controlDPrimary))throw new java.net.SocketTimeoutException("injected primary outage");
+                if(!url.equals(controlD))throw new java.io.IOException("unexpected route");
+                return Net.exchangeDns(url,request,budget);
+            });
+            if(!calls.equals(java.util.Arrays.asList(controlDPrimary,controlD))||
+               (answer[3]&15)!=0||Dns.u16(answer,6)==0)throw new java.io.IOException("failover verification failed");
+            controlDRouting++;
+            report.append("PASS Control D failover\n");
+        }catch(Exception e){report.append("FAIL Control D failover ").append(quadDiagnostic(e)).append('\n');}
+        try{
+            byte[] q=query("example.com",1);
+            java.util.List<String> calls=new java.util.ArrayList<>();
+            boolean failed=false;
+            try{
+                Net.resolveProfile(q,Net.DnsProfile.PROTECTIVE_CONTROLD_CANDIDATE,new Net.Budget(12000),(url,request,budget)->{
+                    calls.add(url);throw new java.io.IOException("injected outage");
+                });
+            }catch(java.io.IOException expected){failed=true;}
+            if(!failed||!calls.equals(java.util.Arrays.asList(controlDPrimary,controlD)))
+                throw new java.io.IOException("unexpected fallback");
+            controlDRouting++;
+            report.append("PASS Control D dual outage\n");
+        }catch(Exception e){report.append("FAIL Control D dual outage ").append(quadDiagnostic(e)).append('\n');}
+        report.append("Control D benign=").append(controlDBenign).append("/4 routing=").append(controlDRouting).append("/2\n");
+        if(controlDBenign==4&&controlDRouting==2)report.append("PEPOUZ_CONTROLD_TRANSPORT_PASS\n");
+        else report.append("PEPOUZ_CONTROLD_TRANSPORT_INCONCLUSIVE\n");
+        // Transport evidence alone never admits a filtering provider.
         int quadBenign=0,quadProtection=0,quadRouting=0;
         final String quad="tls://dns.quad9.net:853";
         final String cloud="https://security.cloudflare-dns.com/dns-query";
