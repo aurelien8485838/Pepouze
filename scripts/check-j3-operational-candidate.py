@@ -14,7 +14,67 @@ def load(name):
     spec.loader.exec_module(mod)
     return mod
 
+def compare_reports(first, second, now):
+    """Compare local evidence, never authenticate its origin or network independence."""
+    import re
+    identity = ("source", "advertising", "manifest_sha256", "body_url",
+                "manifest_url", "previous_floor", "hosting_policy",
+                "reviewed_body_sha256", "reviewed_key_sha256", "reviewed_psl_sha256")
+    for report in (first, second):
+        if not isinstance(report, dict) or report.get("schema") != "pepouz-j3-operational-candidate-v1":
+            raise ValueError("unexpected report schema")
+        if report.get("technical_checks") != "passed" or report.get("operational_approval") is not False or report.get("network_independence_verified") is not False:
+            raise ValueError("unexpected report verdict")
+        if any(k not in report for k in identity):
+            raise ValueError("missing identity")
+        for key in ("manifest_sha256", "reviewed_body_sha256", "reviewed_key_sha256", "reviewed_psl_sha256"):
+            if not isinstance(report[key], str) or not re.fullmatch(r"[0-9a-f]{64}", report[key]):
+                raise ValueError("invalid digest")
+        checked = report.get("checked_at_utc_ms")
+        ad = report["advertising"]
+        if not isinstance(ad, dict) or type(checked) is not int or type(ad.get("expires_ms")) is not int or not 0 < checked <= now < ad["expires_ms"]:
+            raise ValueError("expired or invalid evidence")
+        if ad.get("body_sha256") != report["reviewed_body_sha256"]:
+            raise ValueError("body identity mismatch")
+    if {first.get("network_label"), second.get("network_label")} != {"network-1", "network-2"}:
+        raise ValueError("two different operator labels required")
+    if any(first[k] != second[k] for k in identity):
+        raise ValueError("reports refer to different candidates")
+    return {"schema": "pepouz-j3-https-comparison-v1", "status": "MATCHING_REPORTS_ONLY",
+            "operational_approval": False, "network_independence_verified": False,
+            "manifest_sha256": first["manifest_sha256"],
+            "advertising": first["advertising"],
+            "remaining": ["independent review of report origin and network independence",
+                          "source rights", "DNS provider conditions", "physical qualification"]}
+
+
+def compare_cli(argv):
+    parser = argparse.ArgumentParser(description="Compare two HTTPS evidence reports offline")
+    for name in ("first", "second", "output"):
+        parser.add_argument("--" + name, required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        reports = []
+        for path in (args.first, args.second):
+            with path.open("rb") as stream:
+                raw = stream.read(65537)
+            if len(raw) > 65536:
+                raise ValueError("report too large")
+            reports.append(json.loads(raw))
+        result = compare_reports(*reports, time.time_ns() // 1000000)
+        with args.output.open("x", encoding="utf-8") as out:
+            json.dump(result, out, sort_keys=True, indent=2)
+            out.write("\n")
+    except (ValueError, OSError, TypeError):
+        parser.exit(1, "Reports refused; no operational approval.\n")
+    print("MATCHING_REPORTS_ONLY; no operational approval.")
+
+
 def main(argv=None):
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "compare":
+        return compare_cli(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("manifest", "body", "key", "psl", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
