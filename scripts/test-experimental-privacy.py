@@ -360,7 +360,7 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         self.assertIn('evaluateV12(true,false,POLICY_QUALIFIED,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,ROUTING_QUALIFIED)',admission)
         self.assertNotIn('evaluateV12(true,false,true,true,true,true)',admission)
         self.assertIn('if (!APPROVED_ROUTE || !securityRequested) return Net::resolve;',admission)
-        self.assertIn('return APPROVED_ROUTE || (debugRecipe && PRIMARY_ANDROID_QUALIFIED && QUAD9_ANDROID_QUALIFIED);',admission)
+        self.assertIn('return APPROVED_ROUTE || (debugRecipe && PRIMARY_ANDROID_QUALIFIED && BACKUP_ANDROID_QUALIFIED);',admission)
         self.assertIn('if (!routeEnabled(debugRecipe) || !securityRequested) return Net::resolve;',admission)
         gradle=(policy.ROOT/'app/build.gradle').read_text()
         self.assertIn("providers.gradleProperty('pepouzVpnRecipe').orNull == 'true'",gradle)
@@ -368,8 +368,10 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         self.assertIn('if (exceptionsPresent) return q->{throw new java.io.IOException',admission)
         self.assertIn('if(admission!=H4Admission.Outcome.ELIGIBLE_FOR_REVIEW ||',net)
         self.assertIn('if (APPROVED_ROUTE) return tunnelUpstream(securityRequested,exceptionsPresent);',admission)
-        self.assertIn('evaluateV12(true,false,true,PRIMARY_ANDROID_QUALIFIED,QUAD9_ANDROID_QUALIFIED,true)',admission)
-        self.assertIn('Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE,Net::exchangeDns);',admission)
+        self.assertIn('evaluateV12(true,false,true,PRIMARY_ANDROID_QUALIFIED,BACKUP_ANDROID_QUALIFIED,true)',admission)
+        self.assertIn('Net.DnsProfile.PROTECTIVE_CANDIDATE,Net::exchangeDns);',admission)
+        self.assertNotIn('Net.DnsProfile.PROTECTIVE_QUAD9_CANDIDATE',admission)
+        self.assertNotIn('Net.DnsProfile.PROTECTIVE_CONTROLD_CANDIDATE',admission)
         vpn=(policy.JAVA/'DnsVpn.java').read_text()
         self.assertIn('if(!H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE))return 0;',vpn)
         self.assertIn('if(H4Admission.routeEnabled(BuildConfig.DEBUG && BuildConfig.VPN_RECIPE_ROUTE) && dnsRouteChoice!=requestedDnsRoute())',vpn)
@@ -398,8 +400,9 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
             self.assertNotIn('DnsProviderQualification',body,p.name)
             if p.name!='Net.java':
                 self.assertNotIn('probeEndpoint(',body,p.name)
-                self.assertNotIn('PROTECTIVE_CANDIDATE',body,p.name)
+                self.assertNotIn('PROTECTIVE_CONTROLD_CANDIDATE',body,p.name)
                 if p.name!='H4Admission.java':
+                    self.assertNotIn('PROTECTIVE_CANDIDATE',body,p.name)
                     self.assertNotIn('PROTECTIVE_QUAD9_CANDIDATE',body,p.name)
             if p.name!='DomainHeuristics.java':
                 self.assertNotIn('DomainHeuristics',body,p.name)
