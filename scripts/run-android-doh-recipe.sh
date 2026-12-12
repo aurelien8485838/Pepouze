@@ -148,6 +148,9 @@ cat evidence/doh.txt
 grep -Fx 'PEPOUZ_DOH_RECIPE_PASS' evidence/doh.txt
 # Candidate must report an explicit verdict; never treat an inconclusive alternative as admitted.
 grep -Fx 'PEPOUZ_QUAD9_CANDIDATE_PASS' evidence/doh.txt
+# Transport qualification is mandatory but does not establish malware filtering.
+grep -Fx 'PEPOUZ_CONTROLD_TRANSPORT_PASS' evidence/doh.txt
+if grep -Fxq 'PEPOUZ_CONTROLD_TRANSPORT_INCONCLUSIVE' evidence/doh.txt; then exit 1; fi
 
 # Full VPN lifecycle: ordinary Android consent, no privileged grant.
 if grep -Fxq 'PEPOUZ_VPN_FACTORY_PASS' evidence/doh.txt; then
