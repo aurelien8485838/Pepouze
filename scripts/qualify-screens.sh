@@ -50,11 +50,11 @@ words=[n for n in page.iter('node') if n.get('text')]
 for n in words:
     x=box(n)
     if x[3]>b-1 or x[1]<t or x[2]>r or x[3]-x[1]<10*density:bad.append('coupe '+n.get('text')[:30]+str(x)+str((l,t,r,b)))
-if len(words)<2:bad.append('mots absents')
+if not words:bad.append('mots absents')
 buttons=[n for n in nodes if n.get('clickable')=='true' and (welcome or n not in list(page.iter('node')))]
 low=[n for n in buttons if (box(n)[3]-box(n)[1])/density<47]
-if len(buttons)<(1 if welcome else 4) or low:bad.append('boutons %d dont petits %s'%(len(buttons),[n.get('text') for n in low]))
-face=box(words[1])[1]-box(words[0])[3] if len(words)>1 else 0
+if len(buttons)<1 or low:bad.append('boutons %d dont petits %s'%(len(buttons),[n.get('text') for n in low]))
+face=box(words[0])[1]-t if words else 0
 print('ECRAN_'+('FAUX' if bad else 'BON'),name,'ecran-tourne',root.get('rotation'),'fenetre %dx%d'%(W,H),'page',round((b-t)/density),'dp visage',round(face/density),'dp texte-bas',round((b-box(words[-1])[3])/density) if words else '-',bad)
 sys.exit(1 if bad else 0)
 PY
@@ -74,7 +74,7 @@ adb shell am start -W -n $pkg/.MainActivity > /dev/null; sleep 5
 round bienvenue
 tap 'Activer ma protection'; sleep 25; round actif
 adb shell svc wifi disable; adb shell svc data disable; sleep 45; round panne; adb shell svc wifi enable; adb shell svc data enable; sleep 25
-tap 'Mettre en pause'; sleep 2; tap '1 heure' || tap 'heure'; sleep 5; round pause
+tap 'Mettre en pause'; sleep 2; tap '1 heure'; sleep 5; round pause
 fact "accueil-entier-sans-defilement $((seen-fails))/$seen" "$([ "$fails" = 0 ] && echo yes || echo no)"
 echo "== telephone couche sur le cote"
 turned=no

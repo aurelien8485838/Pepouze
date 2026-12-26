@@ -209,28 +209,15 @@ final class BrandUi {
         b.setBackground(new RippleDrawable(ColorStateList.valueOf((ink & 0x00ffffff) | 0x30000000), states, null));
         b.setTextColor(enabled ? ink : bg);
     }
-    /** Second choice of a sheet: words only, same touch target. */
-    static void quiet(Button b) {
+    /** Second choice: words only, same touch target. */
+    static void quiet(Button b) { quiet(b, b.getContext().getColor(R.color.pepouz_onsurface)); }
+    static void quiet(Button b, int ink) {
         Context c = b.getContext(); GradientDrawable mask = shape(c, R.color.pepouz_onsurface, BUTTON_RADIUS_DP);
         StateListDrawable states = new StateListDrawable();
-        GradientDrawable focused = new GradientDrawable(); focused.setCornerRadius(dp(c, BUTTON_RADIUS_DP)); focused.setStroke(dp(c, 3), c.getColor(R.color.pepouz_onsurface));
+        GradientDrawable focused = new GradientDrawable(); focused.setCornerRadius(dp(c, BUTTON_RADIUS_DP)); focused.setStroke(dp(c, 3), ink);
         states.addState(new int[]{android.R.attr.state_focused}, focused);
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(c.getColor(R.color.pepouz_onsurface) & 0xffffff | 0x20000000), states, mask));
-        b.setTypeface(font(c, false));
-    }
-    /** Turns a row into a line with its state on the right and an optional explanation under its name. */
-    static void state(Button row, CharSequence name, CharSequence state, int color, CharSequence detail) {
-        Context c = row.getContext();
-        detail(row, name, detail); row.setContentDescription(name + ", " + state + (detail == null ? "" : ". " + detail));
-        TextView mark = text(c, state, 17, Gravity.END); mark.setTypeface(font(c, true)); mark.setTextColor(c.getColor(color));
-        boolean stacked = narrow(c);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); mark.setMinWidth(dp(c, 48)); mark.setPadding(stacked ? 0 : dp(c, 12), 0, 0, stacked ? dp(c, 8) : 0);
-        LinearLayout parent = (LinearLayout) row.getParent(); int at = parent.indexOfChild(row); parent.removeView(row);
-        LinearLayout line = new LinearLayout(c); line.setGravity(stacked ? Gravity.START : Gravity.CENTER_VERTICAL);
-        line.setOrientation(stacked ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        row.setCompoundDrawablesRelative(null, null, null, null);
-        line.addView(row, stacked ? new LinearLayout.LayoutParams(-1, -2) : new LinearLayout.LayoutParams(0, -2, 1f)); line.addView(mark, new LinearLayout.LayoutParams(-2, -2));
-        parent.addView(line, at, new LinearLayout.LayoutParams(-1, -2));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(ink & 0xffffff | 0x20000000), states, mask));
+        b.setTextColor(ink); b.setTypeface(font(c, false));
     }
     /** A smaller explanation under the name of a row. */
     static void detail(Button row, CharSequence name, CharSequence detail) {
@@ -242,22 +229,6 @@ final class BrandUi {
             words.setSpan(new android.text.style.ForegroundColorSpan(c.getColor(R.color.pepouz_onsurfacevariant)), from, words.length(), 0);
         }
         row.setText(words); row.setContentDescription(detail == null || detail.length() == 0 ? name : name + ". " + detail);
-    }
-    /** A row that must be found at a glance: tinted, or in full colour when it is ready to act. */
-    static void notice(Button row, CharSequence name, CharSequence detail, boolean ready) {
-        Context c = row.getContext();
-        detail(row, name, detail);
-        int ink = c.getColor(ready ? R.color.pepouz_onprimary : R.color.pepouz_onsurface);
-        android.text.SpannableStringBuilder words = new android.text.SpannableStringBuilder(row.getText());
-        words.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, name.length(), 0);
-        if (ready) for (Object old : words.getSpans(0, words.length(), android.text.style.ForegroundColorSpan.class)) words.removeSpan(old);
-        row.setText(words); row.setTextColor(ink); row.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
-        int radius = 18; StateListDrawable states = new StateListDrawable();
-        GradientDrawable focused = shape(c, ready ? R.color.pepouz_primary : R.color.pepouz_primarycontainer, radius); focused.setStroke(dp(c, 3), ready ? c.getColor(R.color.pepouz_onprimary) : ink);
-        states.addState(new int[]{android.R.attr.state_focused}, focused);
-        states.addState(new int[]{}, shape(c, ready ? R.color.pepouz_primary : R.color.pepouz_primarycontainer, radius));
-        row.setBackground(new RippleDrawable(ColorStateList.valueOf(ink & 0x00ffffff | 0x26000000), states, null));
-        row.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8));
     }
     /** Navy track, turquoise thumb. Only the look: the native switch keeps its semantics. */
     static void paint(android.widget.Switch control) {

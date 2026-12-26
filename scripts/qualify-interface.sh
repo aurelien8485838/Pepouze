@@ -69,13 +69,21 @@ down() { adb shell input swipe 540 1700 540 500 350; sleep 1; }
 open() { adb shell am force-stop $pkg; adb shell am start -W -n $pkg/.MainActivity > /dev/null; sleep 5; }
 adb shell appops set $pkg ACTIVATE_VPN allow; adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS 2>/dev/null
 open; look bienvenue; tap 'Activer ma protection' > /dev/null || true; sleep 15; look accueil
+visit() { # page, suffix: whole page, then its bottom
+  look "$1$2"; down; look "$1$2-bas"; down; look "$1$2-fin"; }
+settings() { adb shell am force-stop $pkg; adb shell am start -W -n $pkg/.MainActivity > /dev/null; sleep 4; tap 'Réglages' > /dev/null; sleep 1; }
+reach() { if tap "$1" > /dev/null; then return 0; fi; fails=$((fails+1)); echo "PAGE $1 introuvable"; sed 's/\xc2\xa0/ /g' "$RUNNER_TEMP/q.xml" | grep -oE 'text="[^"]{2,60}"' | head -20; return 1; }
 tour() { # suffix
   open; look "accueil$1"; tap 'Mettre en pause' > /dev/null && { look "pause$1"; tap 'Annuler' > /dev/null; }
-  tap 'Activité' > /dev/null && look "activite$1"
-  for page in 'Exceptions' 'Sécurité du téléphone' "Comment fonctionne Pépouz'" 'Aide et contact' "Soutenir Pépouz'" 'À propos'; do
-    adb shell input keyevent 3; adb shell am start -n $pkg/.MainActivity > /dev/null; sleep 1; tap 'Réglages' > /dev/null; sleep 1; look "reglages$1"
-    if tap "$page" > /dev/null || { adb shell input swipe 540 600 540 1800 300; tap "$page" > /dev/null; }; then look "$page$1"; down; look "$page$1-bas"; down; look "$page$1-fin"; adb shell input keyevent 4; else fails=$((fails+1)); echo "PAGE $page$1 introuvable"; sed 's/\xc2\xa0/ /g' "$RUNNER_TEMP/q.xml" | grep -oE 'text="[^"]{2,60}"' | head -20; fi
-  done; }
+  settings; visit reglages "$1"
+  settings; reach 'Encore plus de publicités' && { look "bloquer-plus$1"; tap 'Annuler' > /dev/null; }
+  settings; reach 'Exceptions' && { visit exceptions "$1"; adb shell input keyevent 4; }
+  settings; reach 'Exceptions' && reach 'Ajouter un site' && { look "ajouter-site$1"; adb shell input keyevent 111; }
+  settings; reach 'Exceptions' && reach 'Ajouter une application' && { sleep 4; visit applications "$1"; }
+  settings; reach 'Un problème ?' && { look "probleme$1"; reach "La protection s'arrête toute seule" && look "batterie$1"; }
+  settings; reach 'Un problème ?' && reach 'Autre chose : nous écrire' && look "ecrire$1"
+  settings; reach 'À propos' && visit apropos "$1"
+  settings; reach 'À propos' && reach 'Sources et licences' && visit sources "$1"; }
 tour ""; adb shell settings put system font_scale 2.0; sleep 3; tour "-texte-double"; adb shell settings put system font_scale 1.0; sleep 2
 fact accessibilite-chaque-action-nommee-et-assez-grande "$([ "$fails" = 0 ] && echo yes || echo no)"
 echo "LECTEUR $(adb shell pm list packages | tr -d '\r' | grep -iE 'talkback|accessibility' | tr '\n' ' ')"

@@ -93,7 +93,7 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
         start=main.split('private void startVpn(){',1)[1].split('private void maybeAskNotifications()',1)[0]
         self.assertLess(start.index('AutoStart.remember(this,true)'),start.index('deliverChoice()'))
         self.assertIn('AutoStart.pause(this,minutes)',main)
-        self.assertIn('minutes={5,15,30,60}',main)
+        self.assertIn('()->pauseFor(15)',main);self.assertIn('()->pauseFor(60)',main)
         self.assertIn('if(!validDuration(duration)||!requested(context)',pref)
         self.assertIn('getLong(PAUSE_DURATION,PAUSE_MS)',pref)
         self.assertIn('SystemClock.elapsedRealtime()',pref)
@@ -423,13 +423,13 @@ class ExperimentalPrivacy(policy.PrivacyPolicy):
     def test_dns_provider_privacy_notice_matches_build_admission(self):
         main=(policy.JAVA/'MainActivity.java').read_text()
         # One sentence, chosen by the owner, names every service that any build may question.
-        self.assertIn('paragraph(page,R.string.data_services)',main)
+        self.assertIn('R.string.about_history,R.string.about_dns,R.string.about_limits',main)
         import xml.etree.ElementTree as ET
         strings=ET.parse(policy.ROOT/'app/src/main/res/values/strings.xml').getroot()
         values={x.get('name'):x.text for x in strings if x.tag=='string'}
         for provider in ('Cloudflare','CleanBrowsing','Google'):
-            self.assertIn(provider,values['data_services']);self.assertIn(provider,values['about_dns_providers'])
-        self.assertIn('voit le nom du site',values['data_services']);self.assertIn('chiffrée',values['how_4_text'])
+            self.assertIn(provider,values['about_dns']);self.assertIn(provider,values['about_dns_providers'])
+        self.assertIn('chiffrée',values['about_dns'])
 
     def test_hybrid_qualification_and_activation_guard(self):
         net=(policy.JAVA/'Net.java').read_text()

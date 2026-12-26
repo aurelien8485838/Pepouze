@@ -90,79 +90,59 @@ sees() { timeout 20s adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1 
   if adb exec-out cat /sdcard/ui.xml | sed 's/\xc2\xa0/ /g' | grep -qF "$1"; then echo yes; else echo no; fi; }
 adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"
 sleep 5; shot 01-bienvenue
-tap 'Activer ma protection'; sleep 15; shot 02-accueil; news_first="$(if [ "$(sees 'Quoi de neuf')" = no ]; then echo yes; else echo no; fi)"
-tap 'Activité'; sleep 3; shot 03-activite
-tap 'Réglages'; shot 04-reglages
-adb shell input swipe 540 1500 540 500 600; sleep 1; shot 04b-reglages-bas
-tap 'Mises à jour'; sleep 1; shot 04c-recherche; from=$SECONDS; echo "GITHUB_API $(curl -s -m 10 -o /dev/null -w "%{http_code}" https://api.github.com/repos/aurelien8485838/Pepouz/releases/latest || true)"; for i in $(seq 1 18); do said="$(sees 'La recherche a')$(sees 'Aucune version publi')$(sees 'À jour, v')"; case "$said" in *yes*) break;; esac; sleep 4; done
-echo "RECHERCHE_SECONDES $((SECONDS-from))"; shot 04c-recherche-finie; fact mise-a-jour-dit-la-verite "$(case "$said" in *yes*) echo yes;; *) echo no;; esac)"
-tap 'Comment fonctionne Pépouz’'; shot 04d-comment; adb shell input swipe 540 1500 540 400 600; sleep 1; shot 04e-comment-bas; tap 'Réglages'
-tap 'Exceptions'; sleep 3; shot 05a-exceptions-vides
-tap 'Ajouter un site'; tap 'Adresse du site'; sleep 3; adb shell input text exemple.fr; sleep 1; tap 'Ajouter'; adb shell input keyevent 111; shot 05-sites
-adb shell input keyevent 4; sleep 1; tap 'Choisir une application'; sleep 4; tap 'Chrome'; sleep 1; shot 06-application-choisie
-tap 'Réglages'; shot 07-quitter-sans-enregistrer; tap 'Rester'; sleep 1; tap 'Enregistrer'; tap 'Exclure'; sleep 4; shot 07b-choisie-en-premier
-adb shell input keyevent 4; sleep 4; shot 07c-exceptions; fact exceptions-reunies "$(if [ "$(sees 'exemple.fr')" = yes ] && [ "$(sees 'Chrome')" = yes ]; then echo yes; else echo no; fi)"
-tap 'Retirer Chrome'; sleep 1; shot 07d-retirer; tap 'Retirer'; sleep 4; fact exclusion-retiree-d-un-geste "$(if [ "$(sees 'Chrome')" = no ]; then echo yes; else echo no; fi)"
-tap 'Réglages'; sleep 1; shot 07e-resume
-tap 'Sécurité du téléphone'; shot 08-securite
-tap 'Autorisations des applis'; sleep 5; shot 09-autorisations; tap 'Réglages'
-tap 'Aide et contact'; shot 10-aide
-tap 'La protection s’arrête ?'; shot 11-batterie; adb shell input keyevent 4
-tap 'Signaler un problème'; shot 12-signaler; adb shell input keyevent 4
-tap 'Désactiver la protection'; shot 13-desactiver; tap 'Annuler'; tap 'Réglages'
-tap 'Soutenir Pépouz’'; shot 14-soutenir; tap 'Réglages'
-tap 'À propos'; shot 15-a-propos; adb shell input swipe 540 1500 540 400 600; sleep 1; shot 15a-a-propos-bas
-tap 'Sources et licences'; shot 15b-licences; tap 'Notices techniques'; sleep 2; shot 15c-notices; adb shell input keyevent 4; adb shell input keyevent 4
-tap 'Vos données'; shot 16-donnees; adb shell input keyevent 4
-tap 'Ce que Pépouz’ ne fait pas'; shot 17-limites
-tap 'Réglages'; tap 'Animations et vibrations'; sleep 1; shot 17e-animations-coupees; tap 'Animations et vibrations'; sleep 1; tap 'À propos'
+tap 'Activer ma protection'; sleep 15; shot 02-accueil
+# Home has no bar: every other page carries a button back.
+accueil() { for step in 1 2 3 4 5; do [ "$(sees 'Retour à')" = yes ] || return 0; adb shell input keyevent 4; sleep 1; done; }
+fresh() { adb shell am force-stop "$pkg"; sleep 1; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 6; }
+tap 'Mettre en pause'; sleep 1; shot 03-pause; tap 'Annuler'
+tap 'Réglages'; sleep 1; shot 04-reglages
+tap 'Encore plus de publicités'; sleep 1; shot 05-bloquer-plus; tap 'Annuler'
+tap 'Exceptions'; sleep 3; shot 06-exceptions-vides
+tap 'Ajouter un site'; sleep 2; shot 07-ajouter-site; tap 'Adresse du site'; adb shell input text pas-un-site; sleep 1; tap 'Autoriser'; sleep 1; shot 07b-adresse-refusee; fact adresse-fausse-expliquee "$(sees 'comme exemple.fr')"
+tap 'Adresse du site'; adb shell input keyevent 123; for i in $(seq 1 11); do adb shell input keyevent 67; done; adb shell input text exemple.fr; sleep 1; tap 'Autoriser'; sleep 3; fact site-ajoute "$(sees 'Retirer exemple.fr')"
+tap 'Ajouter une application'; sleep 4; shot 08-applications; tap 'Chrome'; sleep 1; shot 08b-cochee
+adb shell input keyevent 4; sleep 6; shot 09-exceptions; fact exceptions-reunies "$(if [ "$(sees 'Retirer exemple.fr')" = yes ] && [ "$(sees 'Retirer Chrome')" = yes ]; then echo yes; else echo no; fi)"
+accueil; sleep 4; shot 10-accueil-application-exclue; if [ "$pkg" = fr.pepouz.app ]; then fact accueil-dit-l-exclusion "$(sees 'Sauf dans 1 application')"; tap 'Sauf dans 1 application'; else tap 'Réglages'; tap 'Exceptions'; fi; sleep 3
+tap 'Retirer Chrome'; sleep 5; fact exclusion-retiree-d-un-geste "$(if [ "$(sees 'Retirer Chrome')" = no ]; then echo yes; else echo no; fi)"
+accueil; sleep 3; fact accueil-sans-exclusion "$(if [ "$(sees 'Sauf dans')" = no ]; then echo yes; else echo no; fi)"
+tap 'Réglages'; tap 'Un problème ?'; sleep 1; shot 11-probleme; tap 'La protection s’arrête toute seule'; sleep 1; shot 12-batterie; tap 'Annuler'
+tap 'Un problème ?'; tap 'Autre chose : nous écrire'; sleep 1; shot 13-ecrire; adb shell input keyevent 4; sleep 1
+tap 'À propos'; sleep 1; shot 14-a-propos; version="$(sed 's/\xc2\xa0/ /g' "$RUNNER_TEMP/access.xml" | grep -oE 'Version [0-9.]+[^"&]* bêta|Version [0-9.]+ bêta' | head -1)"
+tap "$version"; for i in $(seq 1 18); do said="$(sees 'La recherche a')$(sees 'Aucune version publi')$(sees 'À jour, v')"; case "$said" in *yes*) break;; esac; sleep 4; done
+shot 14b-recherche; fact mise-a-jour-dit-la-verite "$(case "$said" in *yes*) echo yes;; *) echo no;; esac)"
+tap 'Sources et licences'; sleep 1; shot 15-sources; tap 'Notices techniques'; sleep 2; shot 15b-notices; accueil
 adb shell cmd statusbar expand-notifications; sleep 2; shot 18-notification
-adb shell cmd statusbar collapse; sleep 2
 # The real one-gesture pause: button of the notification, then the resumed state.
-adb shell cmd statusbar expand-notifications; sleep 2
 tap 'Mettre en pause'; sleep 5; adb shell cmd statusbar expand-notifications; sleep 2; shot 19-notification-pause
-adb shell cmd statusbar collapse; sleep 1
-adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3
-adb shell input keyevent 4; adb shell input keyevent 4; adb shell input keyevent 4; sleep 1
-adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3
-tap 'Accueil'; sleep 2; shot 20-pause
-tap 'Reprendre'; sleep 12
-# The demonstration build has no approved security route: switch that layer off to reach the pause sheet.
-tap 'Réglages'; tap 'Menaces'; sleep 4; shot 20b-reglage-coupe; tap 'Accueil'; tap 'Mettre en pause'; shot 20c-choix-pause
-adb shell "screenrecord --time-limit 30 --size 540x1170 /sdcard/motion.mp4" & film=$!
-sleep 2; night="$(if [ "$(adb shell date +%H | tr -dc 0-9 | sed 's/^0//')" -lt 8 ]; then sed -n 's/.*name="pause_this_morning">\([^<]*\)<.*/\1/p' app/src/main/res/values/strings.xml; else echo 'Jusqu’à demain, 8 h'; fi)"; tap "$night"; sleep 7; shot 20d-pause-demain; tap 'Reprendre'; sleep 10; tap 'Activité'; sleep 3; tap 'Accueil'
+adb shell cmd statusbar collapse; sleep 1; fresh; shot 20-pause
+adb shell "screenrecord --time-limit 25 --size 540x1170 /sdcard/motion.mp4" & film=$!
+sleep 2; tap 'Reprendre'; sleep 12
+# One protection switched off: Home says it and gives it back in one press.
+tap 'Réglages'; tap 'Sites dangereux'; sleep 5; shot 21-reglage-coupe; accueil; sleep 2; shot 22-protection-limitee; fact menaces-coupees-dites "$(sees 'Les sites dangereux ne sont plus bloqués')"
 wait "$film" || true; adb pull /sdcard/motion.mp4 "$RUNNER_TEMP/motion.mp4" > /dev/null || true
-# The opening from the icon, then the travelling face, each way.
-adb shell input keyevent 3; sleep 2
-adb shell am force-stop "$pkg"; sleep 1
-# Six times slower for this film only, so that every step can be seen; first cold, then warm.
-adb shell settings put global animator_duration_scale 6
-adb shell "screenrecord --time-limit 60 --size 540x1170 /sdcard/opening.mp4" & film=$!
+tap 'Mettre en pause'; sleep 1; night="$(if [ "$(adb shell date +%H | tr -dc 0-9 | sed 's/^0//')" -lt 5 ]; then echo 'Jusqu’à 8 h'; else echo 'Jusqu’à demain, 8 h'; fi)"; tap "$night"; sleep 6; shot 23-pause-demain; tap 'Reprendre'; sleep 10
+tap 'Les bloquer à nouveau'; sleep 6; tap 'Réglages'; sleep 1; fact menaces-remises-d-un-geste "$(sees 'content-desc="Sites dangereux" checkable="true" checked="true"')"; accueil
+tap 'Mettre en pause'; sleep 1; tap 'Arrêter la protection'; sleep 5; shot 24-arretee; fact arret-dit "$(sees 'Protection arrêtée')"; tap 'Activer ma protection'; sleep 12
+# The opening from the icon, six times slower for this film only; first cold, then warm.
+adb shell input keyevent 3; adb shell am force-stop "$pkg"; sleep 1; adb shell settings put global animator_duration_scale 6
+adb shell "screenrecord --time-limit 30 --size 540x1170 /sdcard/opening.mp4" & film=$!
 sleep 2; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 9
-for again in 1 2; do adb shell input keyevent 3; adb shell am force-stop "$pkg"; sleep 1; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 7; done
-adb shell input keyevent 4; sleep 2; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 6
-only_locate=1 tap 'Réglages'; adb shell input tap $last_xy; sleep 4; tap 'Accueil'; sleep 4
+adb shell input keyevent 3; adb shell am force-stop "$pkg"; sleep 1; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 8
 wait "$film" || true; adb shell settings put global animator_duration_scale 1; adb pull /sdcard/opening.mp4 "$RUNNER_TEMP/opening.mp4" > /dev/null || true
-tap 'Réglages'; tap 'Menaces'; sleep 3
 # A forced dark phone must not change the application.
-adb shell cmd uimode night yes; sleep 4; tap 'Accueil'; shot 21-telephone-sombre; adb shell cmd uimode night no; sleep 3
+adb shell cmd uimode night yes; sleep 4; fresh; shot 25-telephone-sombre; adb shell cmd uimode night no; sleep 3
 adb shell cmd statusbar add-tile "$pkg/fr.pepouz.app.QuickTile" || true
-adb shell cmd statusbar expand-settings; sleep 4; shot 22-reglages-rapides; adb shell cmd statusbar collapse; sleep 1
-adb shell settings put system font_scale 1.5; sleep 4
-adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; tap 'Accueil'; shot 23-accueil-grand-texte; tap 'Réglages'; shot 24-reglages-grand-texte
-# Hardest honest case: a small phone (320 dp) with text twice as large.
-adb shell settings put system font_scale 2.0; adb shell wm size 720x1280; adb shell wm density 360; sleep 6
-adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; tap 'Accueil'; shot 30-petit-accueil
-tap 'Activité'; sleep 1; shot 31-petit-activite; tap 'Réglages'; shot 32-petit-reglages
-tap 'Exceptions'; sleep 3; shot 33a-petit-exceptions; tap 'Ajouter un site'; shot 33-petit-sites; tap 'Retirer exemple.fr'; shot 33b-petit-retirer; tap 'Annuler'; sleep 1; adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 1; shot 33c-petit-retour
-tap 'Sécurité du téléphone'; shot 34-petit-securite; adb shell input keyevent 4; adb shell input keyevent 4; sleep 1
-if tap 'Mettre en pause'; then shot 35-petit-pause; fi; adb shell input keyevent 4
-# The same small phone with ordinary text, then a tall phone on its side, then a tablet.
-adb shell settings put system font_scale 1.0; sleep 5; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; tap 'Accueil'; shot 36-petit-normal
-tap 'Réglages'; tap 'Aide et contact'; tap 'Revoir la présentation'; shot 36b-petit-bienvenue; tap 'C’est compris'; sleep 1; tap 'Accueil'
-adb shell wm size 2340x1080; adb shell wm density 420; sleep 6; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; shot 37-paysage
-adb shell wm size 1600x2560; adb shell wm density 320; sleep 6; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; shot 38-tablette; tap 'Réglages'; shot 39-tablette-reglages
-adb shell wm size 1080x2340; adb shell wm density 420; sleep 6; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; tap 'Accueil'
+adb shell cmd statusbar expand-settings; sleep 4; shot 26-reglages-rapides; adb shell cmd statusbar collapse; sleep 1
+# Hardest honest case: a small phone (320 dp) with text twice as large, then ordinary text, then a tablet.
+walk() { # prefix: Home, pause, settings, exceptions, adding a site, problem, about
+  fresh; shot "$1-1accueil"; if tap 'Mettre en pause'; then sleep 1; shot "$1-2pause"; tap 'Annuler'; fi
+  tap 'Réglages'; sleep 1; shot "$1-3reglages"; tap 'Exceptions'; sleep 3; shot "$1-4exceptions"; tap 'Ajouter un site'; sleep 2; shot "$1-5ajouter"; adb shell input keyevent 111; sleep 1
+  fresh; tap 'Réglages'; tap 'Un problème ?'; sleep 1; shot "$1-6probleme"; tap 'Annuler'; tap 'À propos'; sleep 1; shot "$1-7apropos"; }
+adb shell settings put system font_scale 1.5; sleep 4; walk 30-texte-grand
+adb shell settings put system font_scale 2.0; adb shell wm size 720x1280; adb shell wm density 360; sleep 6; walk 31-petit-double
+adb shell settings put system font_scale 1.0; sleep 5; walk 32-petit
+adb shell wm size 1600x2560; adb shell wm density 320; sleep 6; walk 33-tablette
+adb shell wm size 1080x2340; adb shell wm density 420; sleep 6; fresh
 # Behaviour on a real Android, read from the system itself. One line per fact; a failure never hides the others.
 tunnel() { for i in $(seq 1 "${1:-20}"); do if adb shell ip addr 2>/dev/null | grep -q '10\.231\.0\.1/'; then echo yes; return; fi; sleep 2; done; echo no; }
 vpn_line() { adb shell dumpsys connectivity | tr -d '\r' | grep 'NetworkAgentInfo' | grep -E 'Transports: *[A-Z_|]*VPN' | tail -1; }
@@ -176,13 +156,10 @@ frames() { adb shell dumpsys gfxinfo "$pkg" reset > /dev/null; sleep 21; adb she
 memory() { adb shell dumpsys meminfo "$pkg" | tr -d '\r' | grep -m 1 'TOTAL PSS' | awk '{print $3}'; }
 starts() { for i in 1 2 3 4 5 6 7; do adb shell am start -S -W -n "$pkg/fr.pepouz.app.MainActivity" | tr -d '\r' | grep TotalTime | tr -dc 0-9; echo; sleep 4; done | sort -n | sed -n 4p; }
 measures() {
-  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; tap 'Accueil'; sleep 4
+  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; accueil; sleep 4
   echo "MESURE animations=oui demarrage_ms=$(starts) images_en_21s=$(sleep 8; frames) memoire_kio=$(memory)"
-  if tap 'Réglages' && only_locate=1 tap 'Animations et vibrations'; then
-    tap 'Animations et vibrations'; tap 'Accueil'; sleep 3
-    echo "MESURE animations=non demarrage_ms=$(starts) images_en_21s=$(sleep 8; frames) memoire_kio=$(memory)"
-    tap 'Réglages'; fact choix-des-animations-conserve "$(sees 'content-desc="Animations et vibrations" checkable="true" checked="false"')"; tap 'Animations et vibrations'; tap 'Accueil'
-  fi
+  adb shell settings put global animator_duration_scale 0; sleep 2
+  echo "MESURE animations=non demarrage_ms=$(starts) images_en_21s=$(sleep 8; frames) memoire_kio=$(memory)"; adb shell settings put global animator_duration_scale 1
   adb shell input keyevent 3; sleep 20; echo "MESURE arriere_plan memoire_kio=$(memory)"
   adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3
 }
@@ -223,7 +200,7 @@ behaviour() {
   # A provider chosen by name in Android's "private DNS": the phone must keep its Internet, and the page must say why.
   adb shell settings put global private_dns_specifier dns.google; adb shell settings put global private_dns_mode hostname; sleep 12
   fact dns-prive-laisse-internet "$(retry_name www.gnu.org 12)"; fact dns-prive-retire-le-tunnel "$(if [ "$(tunnel 1)" = no ]; then echo yes; else echo no; fi)"
-  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 4; tap 'Accueil' || true; sleep 2; shot 47-dns-prive; fact dns-prive-explique "$(sees 'Le DNS privé de votre téléphone')"
+  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 4; accueil; sleep 2; shot 47-dns-prive; fact dns-prive-explique "$(sees 'Le DNS privé du téléphone')"
   adb shell cmd statusbar expand-notifications; sleep 2; shot 48-dns-prive-notification; adb shell cmd statusbar collapse; sleep 1
   adb shell settings put global private_dns_mode opportunistic; adb shell settings delete global private_dns_specifier > /dev/null
   fact dns-prive-retour-tout-seul "$(tunnel 20)"; sleep 8; names apres-dns-prive
@@ -240,26 +217,25 @@ behaviour() {
   adb shell am force-stop "$pkg"; sleep 4
   fact arret-force-observe "$(if [ "$(tunnel 1)" = no ]; then echo yes; else echo no; fi)"
   adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; fact protection-revenue-a-l-ouverture "$(tunnel 20)"
-  sleep 4; tap 'Accueil' || true
+  sleep 4; accueil
   if [ -n "${PEPOUZ_OTHER_APK:-}" ]; then
     other=fr.pepouz.app.experimental; adb install "$PEPOUZ_OTHER_APK" > /dev/null
     adb shell appops set "$other" ACTIVATE_VPN allow; adb shell pm grant "$other" android.permission.POST_NOTIFICATIONS
-    tap 'Mettre en pause'; tap '5 min'; sleep 4
+    tap 'Mettre en pause'; tap '15 minutes'; sleep 4
     adb shell am start -W -n "$other/fr.pepouz.app.MainActivity" > /dev/null; sleep 4; tap 'Activer ma protection'; sleep 12
     fact autre-vpn-en-place "$(owned_by "$other")"
-    adb shell input keyevent 3; sleep 320
+    adb shell input keyevent 3; sleep 920
     fact fin-de-pause-respecte-l-autre-vpn "$(owned_by "$other")"
     adb shell cmd statusbar expand-notifications; shot 41-autre-vpn; adb shell cmd statusbar collapse
     adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 4; shot 42-autre-vpn-accueil
     fact ouverture-respecte-l-autre-vpn "$(owned_by "$other")"
-    tap 'Activer' || true; sleep 12
+    tap 'Activer ma protection' || tap 'Réessayer' || true; sleep 12
     fact geste-explicite-reprend-la-place "$(owned_by "$pkg")"
     adb uninstall "$other" > /dev/null || true
   fi
   # Stop, then start again before Android has finished closing the old tunnel.
-  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; tap 'Accueil' || true; sleep 3
-  only_locate=1 tap 'Mettre en pause' || only_locate=1 tap 'Réessayer' || true; button="$last_xy"
-  tap 'Réglages'; tap 'Aide et contact'; tap 'Désactiver la protection'; sleep 2; only_locate=1 tap 'Désactiver' || true; stop="$last_xy"
+  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; accueil; sleep 3
+  only_locate=1 tap 'Mettre en pause' || true; button="$last_xy"; tap 'Mettre en pause' || true; sleep 1; only_locate=1 tap 'Arrêter la protection' || true; stop="$last_xy"
   adb shell "input tap $stop; input tap $button; input tap $button; sleep 0.3; input tap $button"; sleep 4; shot 43-activer-juste-apres
   fact activer-juste-apres-un-arret "$(tunnel 10)"
   # The notification must appear when the permission arrives while the protection is already running.
@@ -275,7 +251,7 @@ behaviour() {
   fact aucun-plantage "$(if [ "$crashes" = 0 ]; then echo yes; else echo no; fi)"
   if [ "$pkg" = fr.pepouz.app ]; then
     # "Always-on VPN" chosen in Android while the protection is off, then a real restart of the phone.
-    tap 'Accueil' || true; tap 'Réglages'; tap 'Aide et contact'; tap 'Désactiver la protection'; tap 'Désactiver'; sleep 5
+    accueil; tap 'Mettre en pause'; sleep 1; tap 'Arrêter la protection'; sleep 5
     fact arret-demande-respecte "$(if [ "$(tunnel 1)" = no ]; then echo yes; else echo no; fi)"
     adb reboot; sleep 25; adb wait-for-device; for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done; sleep 30
     fact arret-conserve-apres-redemarrage "$(if [ "$(tunnel 1)" = no ]; then echo yes; else echo no; fi)"
@@ -295,26 +271,13 @@ behaviour() {
 behaviour || echo BEHAVIOUR_FAILED interrompu
 # From here a missing control is reported, and the screens are always delivered.
 set +e
-adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; tap 'Accueil'
+adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 3; accueil
 if [ "$pkg" != fr.pepouz.app ]; then # demonstration build only: show the honest failure screen
-  tap 'Réglages'; tap 'Aide et contact'; tap 'Désactiver la protection'; tap 'Désactiver'; sleep 4; shot 39b-desactivee
   adb shell am force-stop "$pkg"; sleep 1
   adb shell "run-as $pkg sed -i 's#</map>#<string name=\"vpn_error\">Essai</string></map>#' shared_prefs/bp.xml" || true
   adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity"; sleep 3; shot 40-indisponible
 fi
-if [ "$pkg" != fr.pepouz.app ]; then
-  adb shell am force-stop "$pkg"; sleep 1
-  adb shell "run-as $pkg sed -i 's#<string name=\"vpn_error\">[^<]*</string>##;/name=\"news\"/d' shared_prefs/bp.xml" || true
-  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 6; shot 45-quoi-de-neuf; fact quoi-de-neuf-apres-mise-a-jour "$(sees 'Quoi de neuf')"
-  tap 'C’est compris'; sleep 1; adb shell am force-stop "$pkg"; sleep 1; adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 6
-  fact quoi-de-neuf-une-seule-fois "$(if [ "$(sees 'Quoi de neuf')" = no ]; then echo yes; else echo no; fi)"
-  # A week of figures written the way the application writes them, to see the chart as a user will.
-  adb shell am force-stop "$pkg"; sleep 1; today="$(( $(adb shell date +%s | tr -dc 0-9) / 86400 ))"
-  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="total">12480</string><string name="week">1|%s|%s|214,265,198,371,402,243,186</string></map>\n' "$today" "$((today-30))" | adb shell "run-as $pkg sh -c 'cat > shared_prefs/advertising_counter.xml'" || true
-  adb shell am start -W -n "$pkg/fr.pepouz.app.MainActivity" > /dev/null; sleep 5; tap 'Activité'; sleep 2; shot 46-semaine; fact semaine-lue "$(sees '265 blocages')"
-fi
-fact installation-neuve-sans-quoi-de-neuf "${news_first:-no}"
-adb shell input keyevent 3; sleep 2; adb shell input swipe 540 1900 540 500 300; sleep 2; shot 25-icone
+adb shell input keyevent 3; sleep 2; adb shell input swipe 540 1900 540 500 300; sleep 2; shot 50-icone
 if ! command -v montage > /dev/null; then sudo apt-get update -qq; sudo apt-get install -y -qq imagemagick > /dev/null; fi
 montage "$out"/*.png -resize 400x -tile 6x -geometry +12+12 -background '#808080' "$out/pepouz-ecrans.png"
 # Public demonstration screens only; lets a reviewer read the sheet from the job log.

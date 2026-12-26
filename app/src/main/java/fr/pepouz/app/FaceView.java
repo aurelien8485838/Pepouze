@@ -27,7 +27,6 @@ final class FaceView extends View {
     private static final float[][] ZED={{86,45,1.6f,1.1f},{91,40.5f,2.1f,1.35f},{97,35,2.7f,1.6f}};
     static final float STROKE=5.6f;
     private static final float LEFT=25f,WIDTH=78f;
-    private final boolean peek;
     private final Paint ink=stroke(),ring=stroke(),tail=stroke(),zed=stroke();
     private final Path path=new Path(),band=new Path(),part=new Path();
     private final PathMeasure measure=new PathMeasure();
@@ -41,8 +40,8 @@ final class FaceView extends View {
     // Sleep: how visible the "z" are, how far their rise has gone, and one slow breath.
     private float asleep,rise,breath;
     private int turn;
-    FaceView(Context context,boolean peek){
-        super(context);this.peek=peek;zed.setStrokeJoin(Paint.Join.ROUND);
+    FaceView(Context context){
+        super(context);zed.setStrokeJoin(Paint.Join.ROUND);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     static Paint stroke(){
@@ -63,15 +62,14 @@ final class FaceView extends View {
         stop();look=next;share=left;
         final int inkFrom=ink.getColor(),ringFrom=ring.getColor(),tailFrom=tail.getColor(),inkTo=color(next.ink),ringTo=bandOf(next),tailTo=tailOf(next);
         settle();
-        if(peek)setBackgroundColor(color(next.bg));
         final float[] from=shown,to=CURVES[next.ordinal()];final float full=filled;
         if(!animate||!UiMotion.allowed(this)){shown=to;filled=share;asleep=sleeps()?1f:0f;invalidate();return;}
         // Finite: one short change of expression per real state change.
         // Waking up and falling asleep are the two moments worth showing: eyes first, then the mouth.
-        final boolean felt=!peek&&(next==VisageLook.ACTIVE||next==VisageLook.PAUSED),smile=next==VisageLook.ACTIVE;
+        final boolean felt=next==VisageLook.ACTIVE||next==VisageLook.PAUSED,smile=next==VisageLook.ACTIVE;
         changing=true;morph=ValueAnimator.ofFloat(0f,1f);morph.setDuration(felt?UiMotion.FELT_MS:UiMotion.STATUS_MS);
         final android.animation.ArgbEvaluator mix=new android.animation.ArgbEvaluator();final float pace=felt?UiMotion.FELT_MS/(float)UiMotion.GROUND_MS:1f;
-        if(!peek){ink.setColor(inkFrom);ring.setColor(ringFrom);tail.setColor(tailFrom);}
+        ink.setColor(inkFrom);ring.setColor(ringFrom);tail.setColor(tailFrom);
         morph.setInterpolator(felt?new LinearInterpolator():new DecelerateInterpolator());
         morph.addUpdateListener(a->{
             float t=(Float)a.getAnimatedValue(),eyes=felt?UiMotion.eased(t/0.6f):t,mouth=felt?UiMotion.eased((t-0.3f)/0.7f):t;
@@ -79,22 +77,20 @@ final class FaceView extends View {
             if(felt&&smile)mouth+=0.35f*(float)Math.sin(Math.PI*mouth)*mouth;
             float[] step=new float[to.length];
             for(int i=0;i<step.length;i++)step[i]=from[i]+(to[i]-from[i])*(i<12?eyes:mouth);
-            if(!peek){
-                float k=Math.min(1f,t*pace);
-                ink.setColor((Integer)mix.evaluate(k,inkFrom,inkTo));ring.setColor((Integer)mix.evaluate(k,ringFrom,ringTo));tail.setColor((Integer)mix.evaluate(k,tailFrom,tailTo));
-                filled=full+(share-full)*UiMotion.eased(t);
-                if(sleeps())asleep=UiMotion.eased((t-0.5f)*2f);
-            }
+            float k=Math.min(1f,t*pace);
+            ink.setColor((Integer)mix.evaluate(k,inkFrom,inkTo));ring.setColor((Integer)mix.evaluate(k,ringFrom,ringTo));tail.setColor((Integer)mix.evaluate(k,tailFrom,tailTo));
+            filled=full+(share-full)*UiMotion.eased(t);
+            if(sleeps())asleep=UiMotion.eased((t-0.5f)*2f);
             shown=step;invalidate();
         });
         morph.start();
     }
     /** Asleep only during a pause that ends by itself; a protection that is off keeps a plain closed face. */
-    private boolean sleeps(){return !peek&&look==VisageLook.PAUSED&&share>0f;}
+    private boolean sleeps(){return look==VisageLook.PAUSED&&share>0f;}
     private interface Move {void at(float t,float[] step,float[] open);}
     /** One short movement of the settled face. Finite, and silent when the system asks for no motion. */
     private void play(long duration,Move move){
-        if(peek||away||look==null||morph!=null&&morph.isRunning()||!UiMotion.allowed(this))return;
+        if(away||look==null||morph!=null&&morph.isRunning()||!UiMotion.allowed(this))return;
         final float[] open=CURVES[look.ordinal()];
         changing=false;morph=ValueAnimator.ofFloat(0f,1f);morph.setDuration(duration);morph.setInterpolator(new LinearInterpolator());
         morph.addUpdateListener(a->{float[] step=open.clone();move.at((Float)a.getAnimatedValue(),step,open);shown=step;invalidate();});
@@ -141,10 +137,9 @@ final class FaceView extends View {
 
     // ---- Read by FaceTravel, which draws the features while they move between two places
     void away(boolean value){if(away!=value){away=value;invalidate();}}
-    boolean peek(){return peek;}
     float unit(){return getHeight()/units();}
     float originX(){return (getWidth()-WIDTH*unit())/2f-LEFT*unit();}
-    float originY(){return -(peek?40f:34f)*unit();}
+    float originY(){return -34f*unit();}
     int inkColor(){return ink.getColor();}
     float[] pose(){return shown;}
     static void feature(Canvas canvas,Paint paint,Path path,float[] c,int i,float x,float y,float unit){
@@ -153,7 +148,7 @@ final class FaceView extends View {
         canvas.drawPath(path,paint);
     }
 
-    private float units(){return peek?26f:74f;}
+    private float units(){return 74f;}
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int width=MeasureSpec.getSize(widthSpec);
         // On Home, the column decides the height from the room really left by the words.
@@ -161,10 +156,10 @@ final class FaceView extends View {
     }
     /** The height the face takes when nothing else asks for the room. */
     int wanted(int width){
-        return Math.min(Math.round(width*units()/WIDTH),Math.round(getResources().getDisplayMetrics().heightPixels*(peek?0.15f:0.42f)));
+        return Math.min(Math.round(width*units()/WIDTH),Math.round(getResources().getDisplayMetrics().heightPixels*0.42f));
     }
     @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){
-        if(peek||width==0||height==0)return;
+        if(width==0||height==0)return;
         // The ring always crosses the whole width, whatever the screen ratio.
         float w=width/WIDTH,unit=unit(),y=originY();
         band.rewind();band.moveTo(-LEFT*w,y+86*unit);
@@ -179,17 +174,15 @@ final class FaceView extends View {
         return low;
     }
     @Override protected void onDraw(Canvas canvas){
-        if(!peek){
-            if(filled>=1f)canvas.drawPath(band,tail);
-            else{
-                canvas.drawPath(band,ring);
-                if(filled>0f){part.rewind();if(measure.getSegment(0f,bandFrom+(bandTo-bandFrom)*filled,part,true))canvas.drawPath(part,tail);}
-            }
+        if(filled>=1f)canvas.drawPath(band,tail);
+        else{
+            canvas.drawPath(band,ring);
+            if(filled>0f){part.rewind();if(measure.getSegment(0f,bandFrom+(bandTo-bandFrom)*filled,part,true))canvas.drawPath(part,tail);}
         }
         if(away)return;
         float unit=unit(),x=originX(),y=originY()+breath*unit;
         ink.setStrokeWidth(STROKE*unit);
-        for(int i=0;i<(peek?12:18);i+=6)feature(canvas,ink,path,shown,i,x,y,unit);
+        for(int i=0;i<18;i+=6)feature(canvas,ink,path,shown,i,x,y,unit);
         if(asleep>0f&&sleeps())for(int i=0;i<ZED.length;i++)zed(canvas,ZED[i],UiMotion.clamp(rise*1.6f-i*0.25f),x,originY(),unit);
     }
     /** Rises and fades, then comes back at its place. Still and visible when nothing moves. */

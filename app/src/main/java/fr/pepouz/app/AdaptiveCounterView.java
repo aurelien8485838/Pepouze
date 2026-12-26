@@ -9,21 +9,18 @@ import android.widget.TextView;
 /** Remeasure only when Android lays out the view; never poll or resize the DNS engine. */
 final class AdaptiveCounterView extends TextView {
     private final TextPaint measurement=new TextPaint();
-    private final boolean allowCompact;
-    private final int[] sizes;
+    // The number reads as one line with its words.
+    private static final int[] SIZES={34,30,28,24};
     private String exact="",compact="";
     private float scale=1f;
-    AdaptiveCounterView(Context context,boolean allowCompact){
+    AdaptiveCounterView(Context context){
         super(context);
-        this.allowCompact=allowCompact;
-        // Home reads as one line with its label; Activity shows the number as the subject of the page.
-        sizes=allowCompact?new int[]{34,30,28,24}:new int[]{104,88,72,56,44,36,32,28,24};
         setTextColor(context.getColor(R.color.pepouz_onsurface));
         setGravity(Gravity.START);setIncludeFontPadding(false);
         int pad=BrandUi.dp(context,4);
         setPadding(0,pad,0,pad);
         setTypeface(BrandUi.font(context,true));
-        setTextSize(sizes[0]);
+        setTextSize(SIZES[0]);
     }
     void show(long value){
         // The interface is French on every phone, figures included.
@@ -50,11 +47,11 @@ final class AdaptiveCounterView extends TextView {
         String display=exact;
         int size=24;
         boolean fitted=false;
-        for(int sp:sizes){
+        for(int sp:SIZES){
             if(fits(exact,sp,width)){size=sp;fitted=true;break;}
         }
-        if(!fitted&&allowCompact&&!exact.equals(compact)){
-            for(int sp:sizes){
+        if(!fitted&&!exact.equals(compact)){
+            for(int sp:SIZES){
                 if(fits(compact,sp,width)){display=compact;size=sp;break;}
             }
         }

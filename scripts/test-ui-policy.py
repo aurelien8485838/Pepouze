@@ -59,7 +59,7 @@ class UiPolicy(unittest.TestCase):
         self.assertEqual(t.count('new AlertDialog.Builder(this,R.style.PepouzDestructiveDialog)'),2)
         for title in ('ui_replace_report','ui_clear_report'):
             self.assertIn('new AlertDialog.Builder(this,R.style.PepouzDestructiveDialog).setTitle(R.string.'+title+')',t)
-        self.assertNotIn('PepouzDestructiveDialog',source('MainActivity')+source('SecurityDiagnosticActivity'))
+        self.assertNotIn('PepouzDestructiveDialog',source('MainActivity'))
         self.assertIn('setPositiveButton("Remplacer",(d,w)->startEndurance(minutes))',t)
         self.assertIn('setNegativeButton("Annuler",null).setPositiveButton("Effacer"',t)
 
@@ -377,25 +377,24 @@ class UiPolicy(unittest.TestCase):
         self.assertEqual(t['about_developer'],'© 2026 Le Dépanneur Numérique. Tous droits réservés. Utilisation commerciale interdite.')
         self.assertIn('SUPPORT_EMAIL="pepouz.app@gmail.com"',m);self.assertNotIn('contact@',m)
         self.assertIn('licences respectives',t['about_rights_scope']);self.assertIn('R.string.about_rights_scope',m)
-        self.assertEqual(t['app_name'],"Pépouz’");self.assertEqual(t['brand_slogan'],'Naviguez l’esprit tranquille.')
+        self.assertEqual(t['app_name'],"Pépouz’")
 
     def test_validated_wording(self):
         t=self.strings()
         for key,value in {'ui_filters_active':'Pépouz’ vous protège','ui_protection_normal':'Tout fonctionne.','ui_filters_partial':'Protection limitée',
-                'ui_partial_threats':'Les menaces ne sont plus bloquées.','ui_weak_threats':'Les menaces sont moins bien bloquées pour le moment.','layer_weak_threats':'Moins bien bloquées','ui_partial_ads':'Les publicités ne sont plus bloquées.','error_title':'Protection indisponible',
+                'ui_partial_threats':'Les sites dangereux ne sont plus bloqués.','ui_weak_threats':'Les sites dangereux sont moins bien bloqués pour le moment.','layer_weak_threats':'Moins bien bloqués pour le moment','ui_partial_ads':'Les publicités ne sont plus bloquées.','error_title':'Protection indisponible',
                 'ui_pause_active':'Pépouz’ est en pause','ui_resume_now':'Reprendre','enable_protection':'Activer','pause_protection':'Mettre en pause',
-                'welcome_title':'Bonjour, moi c’est Pépouz’','tip_free':'Pépouz’ est gratuit et le restera.','support_title':'Aide et contact'}.items():
+                'welcome_title':'Bonjour, moi c’est Pépouz’','support_title':'Nous écrire','protection_inactive':'Protection arrêtée'}.items():
             self.assertEqual(t[key],value,key)
 
     def test_limits_are_stated_plainly(self):
-        t=self.strings()
+        t=self.strings();about=self.main('private void buildAbout(')
         self.assertIn('ne vous rend pas anonyme',t['ui_protection_permission_detail']);self.assertIn('ne bloque pas toutes les publicités',t['ui_protection_permission_detail'])
         self.assertIn('Un seul VPN',t['ui_protection_permission_detail'])
-        page=self.main('private void buildLimits(')
-        for key in ('limit_ads','limit_antivirus','limit_anonymous','limit_bypass','limit_vpn'):self.assertIn('R.string.'+key,page);self.assertTrue(t[key])
-        self.assertIn('ne remplace pas un antivirus',t['ui_protection_device_help'])
-        for provider in ('Cloudflare','CleanBrowsing','Google','voit le nom du site'):self.assertIn(provider,t['data_services'])
-        self.assertIn('R.string.data_services',self.main('private void buildData('));self.assertIn('chiffrée',t['how_4_text'])
+        for key in ('about_history','about_dns','about_limits'):self.assertIn('R.string.'+key,about)
+        self.assertEqual(t['about_history'],'Pépouz’ ne garde aucun historique des sites que vous visitez.')
+        self.assertEqual(t['about_dns'],'Pour trouver un site, Pépouz’ interroge Cloudflare, CleanBrowsing ou Google. La demande est chiffrée.')
+        self.assertEqual(t['about_limits'],'Aucun bloqueur n’arrête tout. Pépouz’ ne remplace pas un antivirus.')
 
     def test_positive_state_needs_both_observed_layers(self):
         r=self.main('private void render()')
@@ -404,23 +403,23 @@ class UiPolicy(unittest.TestCase):
         self.assertIn('HomeUiState.securityCoverage(localSecurity,H4Admission.APPROVED_ROUTE,remoteSecurity)',r)
         self.assertIn('state.coverage(settled,actualSecurity.loaded,actualSecurity.advertisingActive(),securityCovered,weakened)',r)
         self.assertIn('choiceView.stable&&!choiceView.securityMismatch()&&!choiceView.advertisingMismatch()',r)
-        self.assertIn('DnsVpn.excludedAppsApplied?R.string.brand_active_detail',r)
+        self.assertIn('excludedAppsApplied?R.string.brand_active_detail',source('DnsVpn'))
         self.assertIn('return approvedRoute?observedProtectiveRoute:local;',source('HomeUiState'))
         self.assertIn('H4Admission.APPROVED_ROUTE,protectiveRouteConfigured()',source('DnsVpn'))
-        self.assertIn('!requested?R.string.layer_off:!running?R.string.layer_paused:!loaded||!settled?R.string.layer_wait:covered?R.string.layer_on:R.string.layer_unavailable',source('MainActivity'))
+        self.assertIn('!requested||!running?0:!loaded||!settled?R.string.layer_wait:covered?0:R.string.layer_unavailable',source('MainActivity'))
 
     def test_limited_state_names_the_missing_layer(self):
         self.assertIn('actualSecurity.advertisingActive()?R.string.ui_partial_threats:R.string.ui_partial_ads',self.main('private void render()'))
         self.assertIn('view.actual.advertisingActive()?R.string.ui_partial_threats:R.string.ui_partial_ads',source('DnsVpn'))
         # The backup service recognises far fewer threats: home page, settings, notification and tile must all say so.
         self.assertIn('case WEAKENED:title=getText(R.string.ui_filters_partial);description=getText(R.string.ui_weak_threats)',self.main('private void render()'))
-        self.assertIn('weakened?R.string.layer_weak_threats:R.string.layer_on_threats',source('MainActivity'))
+        self.assertIn('weakened&&choiceView.securityRequested&&running?R.string.layer_weak_threats',source('MainActivity'))
         self.assertIn('case WEAKENED: message=R.string.ui_weak_threats',source('DnsVpn'))
         self.assertIn('return message==R.string.ui_weak_threats||',source('DnsVpn'))
 
     def test_pause_is_one_gesture_and_bounded(self):
         choose=self.main('private void choosePause()');pause=self.main('private void pauseFor(int minutes)')
-        self.assertIn('minutes={5,15,30,60}',choose);self.assertIn('?R.string.pause_this_morning:R.string.pause_morning',choose);self.assertIn('R.string.cancel',choose)
+        self.assertIn('()->pauseFor(15)',choose);self.assertIn('()->pauseFor(60)',choose);self.assertIn('?R.string.pause_this_morning:R.string.pause_morning',choose);self.assertIn('R.string.cancel',choose)
         self.assertNotIn('AutoStart.',choose)
         self.assertLess(pause.index('DnsVpn.lockdownNow()'),pause.index('AutoStart.pause(this,minutes)'))
         self.assertLess(pause.index('protectionActionAvailable()'),pause.index('AutoStart.pause(this,minutes)'))
@@ -438,15 +437,16 @@ class UiPolicy(unittest.TestCase):
     def test_late_keyboard_word_on_a_closed_page_is_ignored(self):
         s=source('MainActivity')
         self.assertIn('int count){if(siteError!=null)action.run();}',s)
-        self.assertIn('siteRows=null;siteError=null;}',s)
+        self.assertIn('siteLegacy=null;siteError=null;}',s)
 
-    def test_vpn_consent_and_durable_stop_are_confirmed(self):
+    def test_vpn_consent_and_durable_stop(self):
         toggle=self.main('private void toggleVpn()')
         self.assertLess(toggle.index('ui_protection_permission_detail'),toggle.index('startActivityForResult(current,10)'))
         self.assertIn('if(permission==null){startVpn();return;}',toggle)
+        # Two gestures: the pause button, then this line of the sheet.
+        self.assertEqual(source('MainActivity').count('this::stopDurably'),1);self.assertIn('R.string.ui_stop_durable,this::stopDurably',self.main('private void choosePause()'))
         stop=self.main('private void stopDurably()')
-        self.assertLess(stop.index('ask(R.string.ui_stop_durable_title'),stop.index('AutoStart.remember(this,false)'))
-        self.assertLess(stop.index('DnsVpn.lockdownNow()'),stop.index('AutoStart.remember(this,false)'))
+        self.assertLess(stop.index('protectionActionAvailable()'),stop.index('AutoStart.remember(this,false)'));self.assertLess(stop.index('DnsVpn.lockdownNow()'),stop.index('AutoStart.remember(this,false)'))
 
     def test_stale_main_action_never_pauses(self):
         s=self.main('private void primaryAction()')
@@ -469,11 +469,11 @@ class UiPolicy(unittest.TestCase):
         for guard in ('return !still && super.onInterceptTouchEvent(e)','return !still && super.onTouchEvent(e)','setVerticalScrollBarEnabled(false)','still ? new HomeColumn(c)'):self.assertIn(guard,b)
         # Everything written on Home takes part in the fit; a word added later must join the list.
         home=self.main('private void buildHome(LinearLayout l)')
-        self.assertIn('fit(face,homeAdvertisingCount,brand,status,statusDetail,homeCountLabel,exceptionStatus)',home)
-        self.assertEqual(home.count('l.addView('),6)
+        self.assertIn('fit(face,homeAdvertisingCount,status,statusDetail,homeCountLabel,exclusionLink,exceptionStatus)',home)
+        self.assertEqual(home.count('l.addView('),5);self.assertEqual(home.count('row(l,'),1)
         self.assertIn('HomeFit.of(',h)
-        welcome=self.main('private void showWelcome(boolean first)')
-        self.assertIn('new BrandUi.Page(this,true)',welcome);self.assertIn('l.fit(smile,null,title,message,free,go,vpn)',welcome)
+        welcome=self.main('private void showWelcome()')
+        self.assertIn('new BrandUi.Page(this,true)',welcome);self.assertIn('l.fit(smile,null,title,message,go,vpn)',welcome)
         m=(ROOT/'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertEqual(m.count('<activity '),1);self.assertEqual(m.count('android:screenOrientation="portrait"'),1)
         # Refusing to be resized would put black bars around the page when a foldable opens: seen on 2026-12-25.
@@ -483,62 +483,57 @@ class UiPolicy(unittest.TestCase):
     def test_pages_are_lazy_and_drafts_never_survive(self):
         s=source('MainActivity');create=self.main('public void onCreate(Bundle b)')
         self.assertIn('buildHome(page(MainTab.HOME))',create)
-        for builder in ('buildActivity(','buildSettings(','buildSites(','buildApps(','requestPermissions(','maybeAskNotifications('):self.assertNotIn(builder,create)
+        for builder in ('buildSettings(','buildSites(','buildApps(','requestPermissions(','maybeAskNotifications('):self.assertNotIn(builder,create)
         self.assertIn('if(previous!=null&&previous!=next&&fresh(previous))drop(previous);',s)
         self.assertEqual(self.main('protected void onSaveInstanceState(Bundle out)').count('putString('),1)
         leave=self.main('private void openTab(MainTab next)')
-        for marker in ('appsRequest++','installRequest++','diagnosticRequest++','invalidateSecurityDelivery()'):self.assertIn(marker,leave)
+        for marker in ('appsRequest++','installRequest++','diagnosticRequest++'):self.assertIn(marker,leave)
 
     def test_allowed_sites_editor(self):
-        s=source('MainActivity');save=self.main('private void saveSites()')
-        self.assertIn('if(selectedTab!=null&&dirty()){',s);self.assertIn('R.string.ui_domain_discard,()->openTab(next),R.string.ui_domain_keep_editing,null',s)
+        s=source('MainActivity');add=self.main('private void addSite(EditText input,TextView problem)');save=self.main('private void saveSites()')
+        self.assertLess(add.index('ExceptionInput.Draft.Add.OK'),add.index('sheet.dismiss();storeSites(draft.raw())'))
+        self.assertLess(add.index('ExceptionInput.validate(draft.raw())'),add.index('storeSites(draft.raw())'))
+        self.assertIn('new ExceptionInput.Draft(getSharedPreferences("bp",0).getString("exceptions",""))',add)
         self.assertLess(save.index('ExceptionInput.validate(raw)'),save.index('storeSites(raw)'))
-        self.assertLess(save.index('Rules.isCurrentExceptionEdit(siteRevision)'),save.index('storeSites(raw)'));save=self.main('private Object storeSites(String raw)')
-        self.assertIn('applied&&!Rules.exceptionsPending()?R.string.ui_exceptions_saved:R.string.ui_exceptions_pending',save)
-        failure=save.split('catch(RuntimeException e){',1)[1];self.assertIn('ui_exceptions_pending',failure);self.assertNotIn('ui_exceptions_saved',failure)
+        self.assertLess(save.index('Rules.isCurrentExceptionEdit(siteRevision)'),save.index('storeSites(raw)'));store=self.main('private Object storeSites(String raw)')
+        self.assertIn('applied&&!Rules.exceptionsPending()?R.string.ui_exceptions_saved:R.string.ui_exceptions_pending',store)
+        failure=store.split('catch(RuntimeException e){',1)[1];self.assertIn('ui_exceptions_pending',failure);self.assertNotIn('ui_exceptions_saved',failure)
         self.assertEqual(s.count('Rules.saveExceptions('),1)
-        # One gesture: adding or removing is saved at once, after the same validation.
-        self.assertIn('fillSites();saveSites();',self.main('private void addSite()'));self.assertIn('siteDraft.remove(draftIndex);fillSites();saveSites();',s)
         self.assertIn('PrivacyUi.privateInput(e)',self.main('private EditText field('))
-        # The keyboard opens only when the field is touched, never by itself after a sheet.
+        # On the pages, the keyboard never opens by itself.
         self.assertIn('android:windowSoftInputMode="stateAlwaysHidden"',(MAIN/'AndroidManifest.xml').read_text())
-        self.assertIn('domain.equals(siteDraft.entries.get(draftIndex))',self.main('private void fillSites()'))
-        # Removing from the overview obeys the same guards: the displayed list must still be the saved one.
+        # One gesture removes a site, only while the displayed list is still the saved one.
         listed=self.main('private void listAllowed()')
         self.assertLess(listed.index('!Rules.isCurrentExceptionEdit(revision)'),listed.index('storeSites(draft.raw())'));self.assertIn('!domain.equals(draft.entries.get(at))',listed)
+        # A very long list from an old version is never lost, nor left half typed without a question.
+        self.assertIn('sites==null||sites.size()>SITES_SHOWN',listed);self.assertIn('if(selectedTab!=null&&dirty()){',s)
         self.assertIn('ExceptionInput.acceptsEdit',self.main('private void buildLongList('))
-        self.assertIn('même ici',self.strings()['ui_domains_threats'])
+        self.assertIn('if(Rules.choiceView(this).securityRequested)',self.main('private void buildExceptions('));self.assertEqual(self.strings()['ui_domains_threats'],'Les sites dangereux restent bloqués.')
 
-    def test_new_exclusion_is_confirmed_and_write_is_checked(self):
-        confirm=self.main('private void confirmApps()');save=self.main('private void saveApps(')
-        self.assertIn('if(added.isEmpty()){saveApps(previous,wanted);return;}',confirm)
-        self.assertIn('R.string.ui_apps_confirm_action,()->saveApps(previous,wanted)',confirm)
+    def test_exclusions_are_kept_once_and_write_is_checked(self):
+        keep=self.main('private void keepApps()');save=self.main('private void saveApps(');s=source('MainActivity')
+        # Each change makes the protection restart: saved once, on leaving the page, whatever the way out.
+        self.assertIn('selectedTab!=MainTab.APPS||!appsDirty()',keep);self.assertEqual(s.count('keepApps();'),2)
+        self.assertIn('onPause(){keepApps();resumed=false;',s);leave=self.main('private void openTab(MainTab next)');self.assertLess(leave.index('keepApps()'),leave.index('drop(previous)'))
+        self.assertNotIn('saveApps(',self.main('private void fillApps('))
         self.assertLess(save.index('AppExclusions.save(app,expected,chosen)'),save.index('startForegroundService'))
         self.assertIn('if(persisted&&(DnsVpn.active||DnsVpn.recovering))',save);self.assertIn('!persisted?R.string.ui_apps_write_failed',save)
         load=self.main('private void loadApps()')
         self.assertLess(load.index('new Thread('),load.index('queryIntentActivities'));self.assertIn('request!=appsRequest||selectedTab!=MainTab.APPS&&selectedTab!=MainTab.EXCEPTIONS',load)
         fill=self.main('private void fillApps(');self.assertLess(fill.index('if(choices.selected.contains(choices.packages[i]))order.add(i)'),fill.index('if(!choices.selected.contains(choices.packages[i]))order.add(i)'))
 
-    def test_phone_check_observes_only(self):
-        s=source('SecurityDiagnosticActivity')
-        for marker in ('if(!PERMISSIONS_SCAN.compareAndSet(false,true))','finally{PERMISSIONS_SCAN.set(false);}','permissionsWorker=null;PERMISSIONS_SCAN.set(false);','request!=permissionsRequest','permissionsWorker.interrupt();permissionsWorker=null;','securityResumed=false;invalidateSecurityDelivery();super.onPause();'):
-            self.assertIn(marker,s)
-        for forbidden in ('getSharedPreferences','openConnection','FileOutputStream','Log.','removeActiveAdmin(','ACTION_CREATE_DOCUMENT'):self.assertNotIn(forbidden,s)
-        self.assertNotIn('SecurityDiagnosticActivity',(MAIN/'AndroidManifest.xml').read_text())
-
     def test_report_is_read_before_sending_and_holds_no_site(self):
         diagnostic=self.main('private void diagnostic()');report=self.main('private String report(');mail=self.main('private void supportMail(')
-        self.assertIn('usable()&&request==diagnosticRequest&&selectedTab==MainTab.HELP',diagnostic)
+        self.assertIn('usable()&&request==diagnosticRequest&&selectedTab==MainTab.SETTINGS',diagnostic)
         self.assertIn('Intent.ACTION_SENDTO',mail);self.assertIn('Uri.encode(body)',mail);self.assertIn('PrivacyUi.copySensitive',mail)
         for forbidden in ('exceptions','AppExclusions','siteDraft','getInstalled','Settings.Secure','Net.','EXTRA_STREAM'):self.assertNotIn(forbidden,diagnostic+report+mail)
-        t=self.strings();self.assertIn('jamais les sites que vous visitez',t['report_detail']);self.assertIn('Vous relirez le message',t['report_detail'])
+        t=self.strings();self.assertIn('jamais les sites que vous visitez',t['report_detail'])
 
     def test_tip_only_opens_the_owner_site(self):
         s=source('MainActivity')
         self.assertIn('private static final String SITE="https://www.ledepanneurnumerique.fr/pepouz/";',s)
         self.assertNotIn('stripe',s.lower());self.assertNotIn('stripe',(ROOT/'app/build.gradle').read_text().lower())
         self.assertIn('Intent.ACTION_VIEW,Uri.parse(SITE)',self.main('private void openSite()'))
-        self.assertIn('ne débloque rien de plus',self.strings()['tip_note'])
 
     def test_quick_actions_are_private_and_never_prompt(self):
         q=source('QuickAction');r=source('QuickReceiver');t=source('QuickTile');n=source('Notifications')
@@ -563,34 +558,40 @@ class UiPolicy(unittest.TestCase):
         self.assertLess(v.index('Rules.retireSecurityExceptions(this)'),v.index('Rules.load(this)'))
         self.assertNotIn('setSecurityExceptions',source('MainActivity'))
 
-    def test_activity_uses_one_snapshot(self):
-        s=self.main('private void renderActivity(');d=source('DayCounts');t=self.strings()
-        self.assertEqual(s.count('counter.week()'),1);self.assertIn('counter.storageHealthy()',s);self.assertIn('days[i]<0?getString(R.string.day_unknown)',s)
-        self.assertEqual(t['activity_note'],'Publicités et traqueurs bloqués sur votre téléphone.')
+    def test_home_shows_only_today_while_all_is_well(self):
+        r=self.main('private void render()');d=source('DayCounts');t=self.strings()
+        self.assertIn('boolean calm=state==HomeUiState.ACTIVE&&coverage==HomeUiState.Coverage.BOTH;',r)
+        self.assertIn('show(counterRow,calm);',r);self.assertEqual(r.count('.week()'),1)
+        self.assertEqual(t['home_count_many'],'blocages aujourd’hui')
+        # "Protected" is completed as soon as an application is left out.
+        self.assertIn('calm&&DnsVpn.excludedAppsApplied?DnsVpn.appliedAppExclusions.size():0;show(exclusionLink,left>0);',r)
         # Seven numbers a week: never a name, an hour or a longer history.
         self.assertIn('DAYS=7',d)
         for forbidden in ('String domain','query','Date','Instant'):self.assertNotIn(forbidden,d)
 
     def test_owner_wording_is_exact(self):
-        t=self.strings();about=self.main('private void buildAbout(');data=self.main('private void buildData(');how=self.main('private void buildHow(')
-        for n in range(1,9):self.assertIn(f'R.string.about_{n}',about)
-        for n in range(1,7):self.assertIn(f'R.string.data_{n}',data)
-        for n in range(1,5):self.assertIn(f'R.string.how_{n}_text',how)
-        self.assertIn('Aucune application ne peut le garantir à 100 %.',t['how_limit']);self.assertIn('R.string.how_limit',how)
-        self.assertEqual(t['about_1'],'Plus de liberté. Moins de tracas. L’esprit Pépouz’.');self.assertIn('R.string.brand_slogan',about)
+        """Version B+ of the interface, approved by the owner on 2026-12-26."""
+        t=self.strings()
+        for key,value in {'ui_group_block':'Bloquer','experimental_advertising_heading':'Publicités et traqueurs','reinforced_title':'Encore plus de publicités','reinforced_note':'Peut gêner certains sites',
+                'ui_security_status':'Sites dangereux','ui_exceptions':'Exceptions','problem_title':'Un problème ?','ui_settings_about_title':'À propos','ui_domains':'Sites autorisés','ui_apps':'Applications sans protection',
+                'problem_site':'Un site ou une appli marche mal','problem_stops':'La protection s’arrête toute seule','problem_other':'Autre chose : nous écrire','ui_stop_durable':'Arrêter la protection','pause_15':'15 minutes','pause_60':'1 heure','pause_morning':'Jusqu’à demain, 8 h',
+                'home_except_one':'Sauf dans %d application','block_again':'Les bloquer à nouveau','lockdown_title':'Android empêche la pause','lockdown_detail':'Désactivez d’abord « Bloquer les connexions sans VPN » dans les réglages Android.',
+                'battery_detail':'Votre téléphone la ferme sans doute pour économiser la batterie. Touchez « Batterie », puis « Sans restriction ».','report_detail':'Il nous aide à comprendre la panne. Il ne contient jamais les sites que vous visitez.',
+                'reinforced_detail':'Une vidéo peut ne pas se lancer, une partie d’un site peut disparaître. Vous pourrez revenir en arrière ici.','welcome_message':'Je bloque des publicités, des traqueurs et des sites dangereux.','about_owner':'© 2026 Le Dépanneur Numérique'}.items():self.assertEqual(t[key],value,key)
         # Beta is a word on screen only: the update rules compare plain version numbers.
-        self.assertEqual(t['brand_version'],'Version %1$s bêta');self.assertIn('filters.advertisingManifest.sequence()',about);self.assertNotIn('bêta',(ROOT/'app/build.gradle').read_text())
-        self.assertEqual(t['data_1'],'Votre vie privée vous appartient.')
-        self.assertNotIn('garde aucune trace',' '.join(t.values()))
+        self.assertEqual(t['brand_version'],'Version %1$s bêta');self.assertIn('filters.advertisingManifest.sequence()',self.main('private void buildSources('));self.assertNotIn('bêta',(ROOT/'app/build.gradle').read_text())
+        self.assertNotIn('garde aucune trace',' '.join(t.values()));self.assertNotIn('menace',' '.join(v for k,v in t.items() if not k.startswith('ui_tests')).lower())
 
-    def test_news_once_and_never_on_a_first_installation(self):
-        s=source('MainActivity');n=self.main('private void showNews()')
-        self.assertIn('newsDue=welcomeSeen()&&',s);self.assertLess(n.index('putInt("news",NEWS)'),n.index('ask('));self.assertIn('putBoolean("welcome_v3_seen",true).putInt("news",NEWS)',s)
-        self.assertIn('if(newsDue&&selectedTab==MainTab.HOME&&travel==null)showNews();',s)
+    def test_stopping_is_never_the_strongest_button(self):
+        r=self.main('private void render()')
+        self.assertIn('if(displayedAction==R.string.pause_protection)BrandUi.paint(toggle,soft,ink);else BrandUi.paint(toggle,ink,on);',r);self.assertIn('BrandUi.paint(quietPause,soft,ink)',r)
+        # A layer switched off by the user comes back in one press; the pause stays reachable.
+        self.assertIn('chosen?R.string.block_again:',r);self.assertIn('show(quietPause,chosen);',r)
+        again=self.main('private void blockAgain(');self.assertIn('Rules.setSecurityRequested(app,value);Rules.setAdvertisingRequested(app,value);',again)
 
     def test_update_stays_fail_closed(self):
         s=self.main('private void installUpdate()')
-        order=[s.index(x) for x in ('Updates.verifiedUri(app)','if(request!=installRequest||!installAllowed())return;','if(checkFailed)','if(!ok)','ask(R.string.ui_install_confirm_title','Intent.ACTION_VIEW')]
+        order=[s.index(x) for x in ('Updates.verifiedUri(app)','if(request!=installRequest||!installAllowed())return;','if(checkFailed)','if(!ok)','canRequestPackageInstalls()','Intent.ACTION_VIEW')]
         self.assertEqual(order,sorted(order));self.assertEqual(source('MainActivity').count('Updates.verifiedUri(app)'),1)
         self.assertIn('ApkProvider.uri(r).equals(u)',source('Updates'));self.assertIn('cm.isActiveNetworkMetered()',source('RefreshJob'))
         for key in ('filter_schedule_status','security_schedule_status','initial_filter_schedule_status','apk_schedule_status'):self.assertIn('"'+key+'"',self.main('private void renderUpdates('))
@@ -604,11 +605,8 @@ class UiPolicy(unittest.TestCase):
         # Playful only while all is well; asleep only during a pause that ends by itself.
         self.assertIn('look==VisageLook.PAUSED&&share>0f',f);self.assertIn('if(look!=VisageLook.ACTIVE)return;',f)
         self.assertIn('if(state!=HomeUiState.PAUSED)startRequestedUntil=0;',s);self.assertIn('elapsedRealtime()+4000',s)
-        bar=source('WeekView')
         # The words of a new state are never written on the ground of the old one.
         self.assertIn('presence((a.getAnimatedFraction()-0.4f)/0.6f)',s);self.assertIn('onAnimationEnd(android.animation.Animator done){presence(1f);}',s)
-        self.assertIn('if(!UiMotion.allowed(this))return;',bar);self.assertNotIn('setRepeatCount',bar)
-        self.assertIn('if(week!=null)week.stop();',s);self.assertIn('if(resumed&&next==MainTab.ACTIVITY)week.enter();',s)
         self.assertIn('stopMotion();super.onPause()',s);self.assertEqual(s.count('h.postDelayed('),1)
 
     def test_switches_request_and_status_observes(self):
@@ -619,13 +617,13 @@ class UiPolicy(unittest.TestCase):
 
     def test_accessible_structure(self):
         s=source('MainActivity')
-        for marker in ('scroll.setAccessibilityPaneTitle(getText(titleOf(tab)))','b.setSelected(i==selected)','status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)','remove.setContentDescription(getString(R.string.ui_domain_remove_named,name))','new LinearLayout.LayoutParams(dp(48),dp(48))'):
+        for marker in ('scroll.setAccessibilityPaneTitle(getText(titleOf(tab)))','back.setContentDescription(getString(R.string.ui_back_to,','status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)','remove.setContentDescription(getString(R.string.ui_domain_remove_named,name))','new LinearLayout.LayoutParams(dp(48),dp(48))'):
             self.assertIn(marker,s)
         self.assertIn('BUTTON_MIN_HEIGHT_DP = 52',source('BrandUi'))
 
     def test_first_opening(self):
-        w=self.main('private void showWelcome(boolean first)')
-        self.assertIn('if(first&&welcomeSeen())return;',w);self.assertIn('getBoolean("welcome_v3_seen",false)',self.main('private boolean welcomeSeen()'))
+        w=self.main('private void showWelcome()')
+        self.assertIn('if(welcomeSeen())return;',w);self.assertIn('getBoolean("welcome_v3_seen",false)',self.main('private boolean welcomeSeen()'))
         for forbidden in ('VpnService.prepare','deliverChoice','startVpn('):self.assertNotIn(forbidden,w)
         self.assertIn('!DnsVpn.active&&!DnsVpn.recovering){selectTab(MainTab.HOME);toggleVpn();}',w)
 
@@ -642,22 +640,22 @@ class UiPolicy(unittest.TestCase):
     def test_travelling_face_is_finite_and_always_settles(self):
         t=source('FaceTravel');s=source('MainActivity');m=source('UiMotion')
         for forbidden in ('setRepeatCount','Handler','postDelayed','setOnTouchListener','static FaceTravel'):self.assertNotIn(forbidden,t)
-        self.assertIn('TRAVEL_MS=360L, OPEN_MS=480L, HANDOVER_MS=250L',m) # never longer than half a second
+        self.assertIn('OPEN_MS=480L, HANDOVER_MS=250L',m) # never longer than half a second
         done=self.body('','void finish()','FaceTravel')
         for marker in ('if(last==null)return;','last.cancel();begin();','parent.removeView(this)','once.run()'):self.assertIn(marker,done)
         self.assertIn('endTravel();',self.main('private void stopMotion()'));self.assertIn('endTravel();',self.main('private void openTab(MainTab next)'))
-        self.assertIn('if(covered!=null)covered.setVisibility(View.GONE);',self.main('private void beginTravel(FaceTravel moving,boolean home,MainTab left)'))
         # Android's launch screen is released on every path, including a refusal.
         opening=self.main('private void openFromIcon()');self.assertRegex(opening,r'else opening\.release\(\);\n\s+splash\.remove\(\);')
         # Never waits for a hand-over that does not come.
         self.assertIn('opening.hold();beginOpening(opening,()->opening.postDelayed(opening::release,UiMotion.HANDOVER_MS));',opening)
         self.assertIn('welcomeSeen()&&UiMotion.possible(this)',self.main('public void onCreate(Bundle b)'))
 
-    def test_motion_can_be_switched_off(self):
+    def test_motion_follows_the_phone(self):
         m=source('UiMotion');s=source('MainActivity')
-        self.assertIn('possible(Context context){return wanted(context)&&systemAllows(context);}',m)
-        for name in ('FaceView','FaceTravel','WeekView'):self.assertIn('UiMotion.allowed(this)',source(name),name)
-        self.assertIn('if(!on)stopMotion();',s);self.assertIn('!motion?R.string.motion_off:UiMotion.systemAllows(this)?R.string.motion_on:R.string.motion_system',s)
+        self.assertIn('ValueAnimator.areAnimatorsEnabled()',m);self.assertIn('!power.isPowerSaveMode()',m);self.assertNotIn('getSharedPreferences',m)
+        for name in ('FaceView','FaceTravel'):self.assertIn('UiMotion.allowed(this)',source(name),name)
+        # The former setting of the application must not survive without a way to change it.
+        self.assertIn('.remove("motion")',s)
         self.assertIn('if(allowed(view))view.performHapticFeedback(',m);self.assertNotIn('VIBRATE',(MAIN/'AndroidManifest.xml').read_text())
         # Removed at the owner's request: the eyes never follow a touch.
         for gone in ('glance','gaze','dispatchTouchEvent'):self.assertNotIn(gone,(s+source('FaceView')).lower() if gone.islower() else s)
@@ -666,7 +664,7 @@ class UiPolicy(unittest.TestCase):
 
     def test_no_retired_function_left(self):
         s=''.join(p.read_text() for p in JAVA.glob('*.java'))
-        for gone in ('AppearancePreferences','cyberSelfTest(','openSecurityExceptions','UI_MODE_NIGHT','LinkCheck','securityOpinion','ACTION_SEND.equals'):self.assertNotIn(gone,s)
+        for gone in ('AppearancePreferences','cyberSelfTest(','openSecurityExceptions','UI_MODE_NIGHT','LinkCheck','securityOpinion','ACTION_SEND.equals','showNews','WeekView','NavIcon','visiblePermissions'):self.assertNotIn(gone,s)
         workflow=(ROOT/'.github/workflows/android.yml').read_text()
         self.assertIn('python3 scripts/test-ui-policy.py',workflow);self.assertIn('if: ${{ false }}',workflow)
 

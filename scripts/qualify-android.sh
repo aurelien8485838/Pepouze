@@ -24,6 +24,8 @@ fact() { if [ "$2" = yes ]; then echo "QUALIFICATION_OK api=$api $1"; else echo 
 no() { if [ "$1" = no ]; then echo yes; else echo no; fi; }
 dump() { timeout 25s adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "$RUNNER_TEMP/q.xml" 2>/dev/null; }
 sees() { dump; if [ "$(sed 's/\xc2\xa0/ /g' "$RUNNER_TEMP/q.xml" | grep -cF "$1")" -gt 0 ]; then echo yes; else echo no; fi; }
+# Home has no bar any more: every other page carries a button back.
+accueil() { for step in 1 2 3 4 5; do [ "$(sees 'Retour à')" = yes ] || return 0; adb shell input keyevent 4; sleep 1; done; }
 tap() {
   for attempt in 1 2 3 4 5; do dump
     xy="$(python3 - "$RUNNER_TEMP/q.xml" "$1" <<'PY'
@@ -57,7 +59,7 @@ automatic() { adb shell settings put global private_dns_mode opportunistic; adb 
 private_dns() {
   echo "== DNS prive d'Android"
   for provider in dns.google one.one.one.one; do strict "$provider"; ok="$(retry www.gnu.org 5)"; echo "DNS_PRIVE $provider avec-protection normal=$ok publicite=$(resolves googleads.g.doubleclick.net)"; fact "dns-prive-laisse-internet-$provider" "$ok"; done
-  open; shot 07-dns-prive; fact dns-prive-signale "$(sees 'Le DNS privé de votre téléphone')"
+  open; shot 07-dns-prive; fact dns-prive-signale "$(sees 'Le DNS privé du téléphone')"
   automatic; fact dns-prive-retour-tout-seul "$(tunnel 20)"; sleep 8; fact dns-prive-automatique-bloque "$(no "$(resolves googleads.g.doubleclick.net)")"; fact dns-prive-automatique-compatible "$(retry www.gnu.org 8)"
   open; sleep 6; shot 08-dns-prive-retabli
 }
@@ -89,12 +91,13 @@ open; shot 01-bienvenue; tap 'Activer ma protection'; fact protection-demarree "
 fact site-normal-accessible "$(retry example.com 8)"
 for ad in ad.doubleclick.net googleads.g.doubleclick.net pagead2.googlesyndication.com; do fact "bloque-$ad" "$(no "$(resolves "$ad")")"; done
 for site in www.google.com www.wikipedia.org www.service-public.fr www.ameli.fr www.laposte.fr www.leboncoin.fr; do fact "ouvre-$site" "$(retry "$site" 3)"; done
-tap 'Activité'; sleep 2; shot 03-activite; tap 'Réglages'; sleep 1; shot 04-reglages
+tap 'Réglages'; sleep 1; shot 04-reglages
 echo "== blocage renforce"
 # Each name is asked once: Android keeps an answer for a while, so a second question would prove nothing.
-fact renforce-eteint-au-depart "$(sees 'Désactivé')"; fact renforce-eteint-ouvre "$(retry www.googletagmanager.com 5)"
-tap 'Blocage renforcé'; sleep 2; shot 04-renforce-question; fact renforce-explique "$(sees 'Activer le blocage renforcé')"; tap 'Annuler'; sleep 2; fact renforce-annulable "$(no "$(sees 'Certains sites peuvent mal')")"
-tap 'Blocage renforcé'; sleep 2; tap 'Activer'; sleep 6; shot 04-renforce-actif; fact renforce-annonce "$(sees 'Certains sites peuvent mal')"
+switched() { dump_state="$(sees "content-desc=\"$1\" checkable=\"true\" checked=\"true\"")"; echo "$dump_state"; }
+fact renforce-eteint-au-depart "$(no "$(switched 'Encore plus de publicités')")"; fact renforce-eteint-ouvre "$(retry www.googletagmanager.com 5)"
+tap 'Encore plus de publicités'; sleep 2; shot 04-renforce-question; fact renforce-explique "$(sees 'Une vidéo peut ne pas se lancer')"; tap 'Annuler'; sleep 2; fact renforce-annulable "$(no "$(switched 'Encore plus de publicités')")"
+tap 'Encore plus de publicités'; sleep 2; tap 'Bloquer encore plus'; sleep 6; shot 04-renforce-actif; fact renforce-actif "$(switched 'Encore plus de publicités')"
 for tag in cdn.tagcommander.com tags.tiqcdn.com; do fact "renforce-bloque-$tag" "$(no "$(resolves "$tag")")"; done; fact renforce-site-normal "$(retry www.gnu.org 5)"
 adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
 echo "== listes automatiques, depuis le vrai site"
@@ -102,7 +105,7 @@ lists="/data/data/$pkg/files/signed-filters-v1"; held() { adb shell "grep -c '$2
 for i in $(seq 1 30); do [ "$(held security .)" != "" ] && [ "$(held advertising delegation.v3)" = 1 ] && break; sleep 3; done
 fact liste-des-menaces-recue "$(if [ "$(held security .)" != "" ]; then echo yes; else echo no; fi)"; fact liste-anti-pub-automatique-recue "$(if [ "$(held advertising delegation.v3)" = 1 ]; then echo yes; else echo no; fi)"
 adb shell kill -9 "$(pid)"; sleep 25; open; sleep 6; fact renforce-garde-apres-redemarrage "$(no "$(resolves cdn.optimizely.com)")"
-tap 'Réglages'; sleep 2; tap 'Blocage renforcé'; sleep 6; fact renforce-coupe "$(no "$(sees 'Certains sites peuvent mal')")"; fact renforce-coupe-ouvre "$(retry assets.adobedtm.com 5)"; tap 'Accueil'
+tap 'Réglages'; sleep 2; tap 'Encore plus de publicités'; sleep 6; fact renforce-coupe "$(no "$(switched 'Encore plus de publicités')")"; fact renforce-coupe-ouvre "$(retry assets.adobedtm.com 5)"; accueil
 state depart
 if [ "$api" -ge 28 ]; then private_dns; fi
 if [ "${ONLY:-}" = tue ]; then killed; finish; fi
@@ -124,10 +127,10 @@ inside() { adb shell "cd /data/data/$pkg && $1"; }  # adbd is root on these imag
 files="$(inside "find files shared_prefs -type f" 2>/dev/null | tr -d '\r')"; echo "$files"
 for f in $files; do case "$f" in shared_prefs/bp.xml) ;; *) inside "echo abime > '$f'";; esac; done
 echo "FICHIERS_ABIMES $(wc -w <<< "$files")"; fact fichiers-vraiment-abimes "$(if [ "$(inside "cat files/*/* 2>/dev/null" | grep -c abime)" -gt 0 ]; then echo yes; else echo no; fi)"
-open; fact ouverture-avec-fichiers-abimes "$(if [ -n "$(pid)" ]; then echo yes; else echo no; fi)"; tap 'Activer ma protection' > /dev/null || tap 'Activer' > /dev/null || true; fact protection-avec-fichiers-abimes "$(tunnel 20)"; sleep 10
+open; fact ouverture-avec-fichiers-abimes "$(if [ -n "$(pid)" ]; then echo yes; else echo no; fi)"; tap 'Activer ma protection' > /dev/null || true; fact protection-avec-fichiers-abimes "$(tunnel 20)"; sleep 10
 fact bloque-avec-fichiers-abimes "$(no "$(resolves ad.doubleclick.net)")"; shot 05-fichiers-abimes
 adb shell am force-stop "$pkg"; inside "echo abime > shared_prefs/bp.xml"; open; fact ouverture-avec-choix-abimes "$(if [ -n "$(pid)" ]; then echo yes; else echo no; fi)"; shot 06-choix-abimes
-tap 'Activer ma protection' > /dev/null || tap 'Activer' > /dev/null || true; sleep 2; fact bloque-avec-choix-abimes "$(sleep 8; no "$(resolves ad.doubleclick.net)")"; fact protection-avec-choix-abimes "$(tunnel 20)"; sleep 8
+tap 'Activer ma protection' > /dev/null || true; sleep 2; fact bloque-avec-choix-abimes "$(sleep 8; no "$(resolves ad.doubleclick.net)")"; fact protection-avec-choix-abimes "$(tunnel 20)"; sleep 8
 echo "== horloge et langue"
 now="$(adb shell date +%s | tr -dc 0-9)"
 if [ "$(adb shell id | grep -c 'uid=0')" -gt 0 ]; then
@@ -137,7 +140,7 @@ if [ "$(adb shell id | grep -c 'uid=0')" -gt 0 ]; then
   # because their proof of validity lasts seven days and one certificate thirty. No application may ignore that: a site is then
   # observed, not required. What is required: say that the protection is limited, and come back as soon as the date is right.
   adb shell date -u @"$((now+40*86400))" > /dev/null; sleep 8; open; shot 08-dans-40-jours; echo "CONSTAT site-normal-dans-40-jours=$(retry example.com 5)"
-  fact filtres-perimes-annonces "$(if [ "$(sees 'blocage')" = yes ] && [ "$(sees 'vous protège')" = no ]; then echo yes; else echo no; fi)"
+  fact filtres-perimes-annonces "$(if [ "$(sees 'Réglages')" = yes ] && [ "$(sees 'vous protège')" = no ]; then echo yes; else echo no; fi)"
   adb shell date -u @"$((now-400*86400))" > /dev/null; sleep 6; open; fact ouverture-date-passee "$(if [ -n "$(pid)" ]; then echo yes; else echo no; fi)"
   adb shell date -u @"$((now+60))" > /dev/null; adb shell settings put global auto_time 1; sleep 75; fact site-normal-apres-date-retablie "$(retry example.com 5)"; fact bloque-apres-date-retablie "$(no "$(resolves ad.doubleclick.net)")"
 fi
@@ -186,13 +189,13 @@ adb shell input keyevent 3; sleep 20; adb shell kill -10 "$(pid)"; sleep 5; stat
 adb shell pm clear "$pkg" > /dev/null; adb shell appops set "$pkg" ACTIVATE_VPN allow; adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS 2>/dev/null
 open; tap 'Activer ma protection'; fact protection-apres-reinitialisation "$(tunnel 30)"; sleep 10; fact bloque-apres-reinitialisation "$(no "$(resolves ad.doubleclick.net)")"
 echo "== redemarrage"
-tap 'Accueil' > /dev/null; if [ "$(tunnel 1)" = no ]; then tap 'Activer ma protection' || tap 'Activer' || tap 'Reprendre'; sleep 12; fi
+accueil; if [ "$(tunnel 1)" = no ]; then tap 'Activer ma protection' || tap 'Reprendre'; sleep 12; fi
 if [ "$(tunnel 5)" = yes ]; then adb logcat -d -b crash > "$out/api$api-plantages.txt"; before="$(crashes)"; adb reboot; sleep 25; adb wait-for-device; booted; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; fact protection-revenue-apres-redemarrage "$(tunnel 45)"; fact bloque-apres-redemarrage "$(sleep 8; no "$(resolves ad.doubleclick.net)")"; else before="$(crashes)"; echo "REDEMARRAGE non joue : protection arretee par les gestes au hasard"; fi
 adb logcat -d -b crash | grep -A25 "$pkg" | head -60; echo "PLANTAGES avant=$before apres=$(crashes)"; fact aucun-plantage "$(if [ "$before" = 0 ] && [ "$(crashes)" = 0 ]; then echo yes; else echo no; fi)"
 anr="$(adb logcat -d | grep -c "ANR in $pkg")"; fact aucun-blocage-de-l-ecran "$(if [ "$anr" = 0 ]; then echo yes; else echo no; fi)"
 
 if [ "$soak" -gt 0 ]; then
-  echo "== endurance : $soak minutes"; open; tap 'Accueil' > /dev/null; [ "$(tunnel 3)" = yes ] || { tap 'Activer ma protection' || tap 'Activer' || tap 'Reprendre'; sleep 12; }
+  echo "== endurance : $soak minutes"; open; accueil; [ "$(tunnel 3)" = yes ] || { tap 'Activer ma protection' || tap 'Reprendre'; sleep 12; }
   first="$(pid)"; adb shell input keyevent 3; adb shell svc power stayon false; adb shell input keyevent KEYCODE_SLEEP; sleep 60
   state repos-debut; sleep 900; state repos-fin-15min
   bad=0; leak=0; total=0; end=$((SECONDS+soak*60)); round=0

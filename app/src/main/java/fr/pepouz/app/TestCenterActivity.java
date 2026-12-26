@@ -1,5 +1,6 @@
 package fr.pepouz.app;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.*;
 import android.net.*;
@@ -12,7 +13,7 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 
 /** User-triggered test center. No background collection, no automatic upload. */
-public final class TestCenterActivity extends SecurityDiagnosticActivity {
+public final class TestCenterActivity extends Activity {
     private static final int EXPORT=41, IMPORT=42;
     private static final AuditCampaign CAMPAIGN=new AuditCampaign();
     private static final ReportIo REPORT_IO=new ReportIo();
