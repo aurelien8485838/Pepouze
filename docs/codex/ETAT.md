@@ -1,9 +1,7 @@
-## 26 décembre 2026 — interface B+ validée, en cours d’essai
+## 26 décembre 2026 — interface B+ codée puis annulée par le propriétaire (19 h 16)
 
-- Maquettes et textes validés par le propriétaire à 18 h 04 et 18 h 06 : un seul écran principal, sans onglet. 17 pages deviennent 8 : accueil, réglages, exceptions, choix d’applications, à propos, sources, notices, et une page réservée aux très longues listes de sites d’anciennes versions.
-- Retirés : activité de la semaine, sécurité du téléphone et autorisations, comment ça marche, vos données, limites, soutien, réglage des animations (le téléphone décide), « Quoi de neuf », confirmations de retrait et d’installation, visage voyageur entre pages (l’ouverture depuis l’icône reste).
-- Règles tenues par `test-ui-policy.py` : la pause n’est jamais le bouton le plus visible ; l’accueil signale une application exclue ; exclusions enregistrées une seule fois, en quittant la page, car chacune relance la protection.
-- À soumettre au propriétaire, hors maquette : recherche d’une version en touchant la ligne « Version » d’À propos ; mention des sources Afnic et PhishDestroy ; phrase « Les sites dangereux sont moins bien bloqués pour le moment ».
+- Le propriétaire veut revoir l’interface intégralement. Le code de B+ (commit précédent « Interface B+ ») est annulé ; l’application a retrouvé exactement son interface d’avant. Aucune version n’a été livrée avec B+.
+- Aucune interface nouvelle ne doit être codée avant une nouvelle validation complète des maquettes.
 
 ## 26 décembre 2026 — listes automatiques en service, prochaine version branchée dessus
 

@@ -202,12 +202,31 @@ class PrivacyPolicy(unittest.TestCase):
         main=(JAVA/'MainActivity.java').read_text()
         self.assertIn('PrivacyUi.privateInput(e)',main)
         self.assertIn('PrivacyUi.copySensitive(this',main)
-    def test_application_list_scope(self):
-        """Only names of launcher applications, only to choose exclusions: never their permissions or content."""
-        main=(JAVA/'MainActivity.java').read_text();code=main.split('private void loadApps()',1)[1].split('private void fillApps(',1)[0]
-        for marker in ('Intent.CATEGORY_LAUNCHER','queryIntentActivities(launcher,0)','request!=appsRequest','isDestroyed()'):self.assertIn(marker,code)
-        for p in JAVA.glob('*.java'):
-            for forbidden in ('getInstalledApplications','getInstalledPackages','GET_PERMISSIONS'):self.assertNotIn(forbidden,p.read_text(),p.name)
+    def test_visible_permissions_scope(self):
+        main=(JAVA/'SecurityDiagnosticActivity.java').read_text()
+        code=main.split('protected final void visiblePermissions()',1)[1].split('protected final List<Check> deviceSecurity()',1)[0]
+        for marker in ('Intent.CATEGORY_LAUNCHER', 'queryIntentActivities(launcher,0)',
+                       'PackageManager.GET_PERMISSIONS', 'REQUESTED_PERMISSION_GRANTED',
+                       'rows.size()>=500', 'request!=permissionsRequest', 'isDestroyed()',
+                       'onAppPermissions(ordered,incomplete)'):
+            self.assertIn(marker,code)
+        for forbidden in ('getInstalledApplications', 'getInstalledPackages', 'getSharedPreferences',
+                          'Log.', 'openConnection', 'FileOutputStream'):
+            self.assertNotIn(forbidden,code)
+        self.assertIn('invalidateSecurityDelivery();',main.split('void onPause()',1)[1].split('}',1)[0])
+        self.assertIn('permissionsRequest++;',main.split('void invalidateSecurityDelivery()',1)[1].split('}',1)[0])
+
+
+    def test_device_security_observations_only(self):
+        main=(JAVA/'SecurityDiagnosticActivity.java').read_text()
+        code=main.split('protected final List<Check> deviceSecurity()',1)[1].split('@Override protected void onResume()',1)[0]
+        for marker in ('getStorageEncryptionStatus()', 'getActiveAdmins()',
+                       'return active!=null&&!active.isEmpty();', 'DeviceSecurityCheck.observe(',
+                       'DeviceSecurityCheck.administrators(admins)'):
+            self.assertIn(marker,code)
+        for forbidden in ('getPackageName()', 'flattenToString(', 'getSharedPreferences',
+                          'Log.', 'openConnection', 'removeActiveAdmin(', 'setStorageEncryption('):
+            self.assertNotIn(forbidden,code)
 
     def test_provider_read_only_source_contract(self):
         s=(JAVA/'ApkProvider.java').read_text()

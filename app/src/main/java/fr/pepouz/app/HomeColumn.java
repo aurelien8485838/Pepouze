@@ -25,7 +25,6 @@ final class HomeColumn extends LinearLayout {
             // The search runs again only when something changed: resizing text asks Android for one more pass.
             StringBuilder now=new StringBuilder().append(width).append('x').append(height);
             if(counter!=null)now.append(counter.exact());
-            for(int i=0;i<getChildCount();i++)now.append(getChildAt(i).getVisibility()==GONE?'-':'+');
             for(TextView v:words)now.append('|').append(v.getVisibility()).append(v.getText());
             if(!now.toString().equals(fitted)){fitted=now.toString();search(width,height);}
         }

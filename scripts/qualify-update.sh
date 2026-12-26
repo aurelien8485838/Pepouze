@@ -53,8 +53,6 @@ same() { if [ "$1" = "$2" ]; then echo yes; else echo no; fi; }
 dump() { timeout 25s adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2>/dev/null | sed 's/\xc2\xa0/ /g' > "$RUNNER_TEMP/u.xml"; }
 sees() { dump; if [ "$(grep -cF "$1" "$RUNNER_TEMP/u.xml")" -gt 0 ]; then echo yes; else echo no; fi; }
 await() { for i in $(seq 1 "${2:-20}"); do [ "$(sees "$1")" = yes ] && { echo yes; return; }; sleep 2; done; echo no; }
-# Home has no bar any more: every other page carries a button back.
-accueil() { for step in 1 2 3 4 5; do [ "$(sees 'Retour à')" = yes ] || return 0; adb shell input keyevent 4; sleep 1; done; }
 tap() {
   for attempt in 1 2 3 4 5 6; do dump
     xy="$(python3 - "$RUNNER_TEMP/u.xml" "$1" <<'PY'
@@ -99,9 +97,7 @@ outage() {
   adb shell iptables -D OUTPUT -d 1.1.1.2 -j DROP
 }
 home() { for name in livebox.home imprimante; do echo "RESEAU_LOCAL $1 $name=$(resolves "$name")"; done; }
-# The former version keeps its own row; the new one searches from the line of its version.
-newest=no; ask() { if [ "$newest" = yes ]; then tap "$(sed 's/\xc2\xa0/ /g' "$RUNNER_TEMP/u.xml" | grep -oE 'Version [0-9.]+ bêta' | head -1)"; else tap 'Mises à jour'; fi; }
-search() { tap 'Réglages'; sleep 2; if [ "$newest" = yes ]; then tap 'À propos'; sleep 1; sees x > /dev/null; fi; ask; }
+search() { tap 'Réglages'; sleep 2; tap 'Mises à jour'; }
 
 # The build under the former identifier is another application for Android. The new one must take over cleanly.
 if [ -n "${PEPOUZ_FORMER_APK:-}" ]; then
@@ -112,27 +108,26 @@ fi
 owner() { adb shell dumpsys connectivity | tr -d '\r' | grep -oE 'VPN:[a-z.]+' | tail -1 | cut -d: -f2; }
 # The automatic threat list, from a stand-in host, with the disposable key built into this candidate only.
 if [ -n "${THREATS_KEY:-}" ]; then
-  newest=yes
   mkdir -p "$work/menaces"
   serve() { # generation, private key, names: a second, independent writing of the signed format
     local g="$1" k="$2" m="$work/m"; shift 2; printf '%s\n' "$@" | LC_ALL=C sort > "$work/b"
     printf 'pepouze.security-feed.v1\npepouz-menaces\n%s\n%s\n%s\n%s\n' "$g" "$(( ($(date +%s) + 6*86400) * 1000 ))" "$(stat -c %s "$work/b")" "$(sha256sum "$work/b" | cut -d' ' -f1)" > "$m"
     openssl dgst -sha256 -sign "$k" "$m" | od -An -v -tx1 | tr -d ' \n' >> "$m"; echo >> "$m"; mv "$work/b" "$work/menaces/menaces.txt"; mv "$m" "$work/menaces/menaces-manifeste.txt"; }
   given() { grep -c 'pepouz-listes.pages.dev/menaces-manifeste' "$out/requests.txt"; }
-  again() { local n; n="$(given)"; open; search; for i in $(seq 1 20); do [ "$(given)" -gt "$n" ] && break; sleep 2; done; fact "$1-demandee" "$(if [ "$(given)" -gt "$n" ]; then echo yes; else echo no; fi)"; sleep 8; }
+  again() { local n; n="$(given)"; open; tap 'Réglages'; sleep 2; tap 'Mises à jour'; for i in $(seq 1 20); do [ "$(given)" -gt "$n" ] && break; sleep 2; done; fact "$1-demandee" "$(if [ "$(given)" -gt "$n" ]; then echo yes; else echo no; fi)"; sleep 8; }
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$work/foreign.pem" 2>/dev/null
   serve 1 "$THREATS_KEY" debian.org
   adb install "$work/current.apk" > /dev/null; adb shell appops set "$pkg" ACTIVATE_VPN allow; adb shell pm grant "$pkg" android.permission.POST_NOTIFICATIONS
   fact menace-ouverte-sans-protection "$(resolves www.debian.org)"
   open; tap 'Activer ma protection'; fact protection-demarree "$(tunnel)"; for i in $(seq 1 45); do [ "$(given)" -gt 0 ] && break; sleep 2; done; sleep 10
   fact liste-recue-toute-seule "$(if [ "$(given)" -gt 0 ]; then echo yes; else echo no; fi)"; fact menace-bloquee "$(no "$(resolves packages.debian.org)")"; fact site-normal-ouvert "$(resolves www.gnu.org)"; fact publicite-bloquee "$(no "$(resolves googleads.g.doubleclick.net)")"
-  open; accueil; fact accueil-rassurant "$(await 'vous protège' 10)"; shot menaces-accueil
+  open; tap 'Accueil'; fact accueil-rassurant "$(await 'Tout fonctionne' 10)"; shot menaces-accueil
   serve 2 "$THREATS_KEY" debian.org google.com; again liste-dangereuse; fact liste-dangereuse-refusee "$(resolves drive.google.com)"; fact ancienne-liste-gardee "$(no "$(resolves wiki.debian.org)")"; shot menaces-refus
   serve 3 "$work/foreign.pem" gnu.org; again cle-etrangere; fact cle-etrangere-refusee "$(resolves ftp.gnu.org)"; fact ancienne-liste-toujours-gardee "$(no "$(resolves lists.debian.org)")"
   serve 4 "$THREATS_KEY" kernel.org; again liste-suivante; fact nom-retire-rouvert "$(resolves bugs.debian.org)"; fact nouveau-nom-bloque "$(no "$(resolves git.kernel.org)")"
   adb root > /dev/null; sleep 3; adb wait-for-device; adb shell kill -9 "$(adb shell pidof "$pkg" | tr -d '\r')"; sleep 25; open; sleep 5; fact liste-gardee-apres-arret "$(no "$(resolves lore.kernel.org)")"
-  tap 'Réglages'; sleep 2; tap 'Sites dangereux'; sleep 6; fact menaces-coupees-par-l-utilisateur "$(resolves docs.kernel.org)"; accueil; fact accueil-dit-ce-qui-manque "$(await 'Les sites dangereux ne sont plus bloqués' 10)"; shot menaces-coupees; tap 'Les bloquer à nouveau'; sleep 8; fact menaces-remises "$(no "$(resolves patchwork.kernel.org)")"
-  rm "$work/menaces/"*; again hote-absent; fact hote-absent-protection-intacte "$(no "$(resolves www.kernel.org)")"; accueil; fact accueil-reste-rassurant "$(await 'vous protège' 10)"; shot menaces-hote-absent
+  tap 'Réglages'; sleep 2; tap 'Menaces'; sleep 6; fact menaces-coupees-par-l-utilisateur "$(resolves docs.kernel.org)"; tap 'Menaces'; sleep 8; fact menaces-remises "$(no "$(resolves patchwork.kernel.org)")"
+  rm "$work/menaces/"*; again hote-absent; fact hote-absent-protection-intacte "$(no "$(resolves www.kernel.org)")"; tap 'Accueil'; fact accueil-reste-rassurant "$(await 'Tout fonctionne' 10)"; shot menaces-hote-absent
   fact aucun-plantage "$(same "$(adb logcat -d -b crash | grep -c "$pkg")" 0)"; sort "$out/requests.txt" | uniq -c
   montage "$out"/*.png -resize 330x -tile 5x -geometry +10+10 -background '#808080' "$RUNNER_TEMP/u.png"; convert "$RUNNER_TEMP/u.png" -quality 84 "$RUNNER_TEMP/u.jpg"
   echo PEPOUZ_SHEET_BEGIN; base64 -w 1000 "$RUNNER_TEMP/u.jpg"; echo PEPOUZ_SHEET_END; exit 0
@@ -146,7 +141,7 @@ if [ -n "${former:-}" ]; then
 fi
 names version-actuelle avant
 home version-actuelle; outage version-actuelle "www.lemonde.fr www.lefigaro.fr www.ouest-france.fr www.sudouest.fr www.ladepeche.fr www.midilibre.fr www.service-public.fr www.education.gouv.fr www.inserm.fr www.cnrs.fr www.inrae.fr www.ademe.fr"; sleep 35
-open; tap 'Réglages'; sleep 2; tap 'Exceptions'; sleep 2; tap 'Ajouter un site'; sleep 1; tap 'Adresse du site'; sleep 2; adb shell input text exemple.fr; sleep 1; tap 'Ajouter'; sleep 3; fact choix-pose-avant "$(sees 'Retirer exemple.fr')"; adb shell input keyevent 111; shot reglages; open
+open; tap 'Réglages'; sleep 2; tap 'Animations et vibrations'; sleep 2; fact choix-pose-avant "$(sees 'Désactivées')"; shot reglages
 echo "== aucune publication"; search; fact aucune-publication-dite "$(await 'Aucune version publiée' 25)"; shot aucune
 [ "$(asks api.github.com)" -gt 0 ] || { echo "INSTRUMENT INVALIDE : le faux serveur n'a rien reçu"; adb logcat -d | grep -iE "pepouz|cert" | tail -20; }
 offer() { printf '{"version":"%s","apk":"%s","digest":"%s"}' "$1" "$2" "$3" > "$work/state.new"; mv "$work/state.new" "$work/state"; }
@@ -178,18 +173,18 @@ front() { adb shell dumpsys window | tr -d '\r' | grep -m1 mCurrentFocus | grep 
 tap 'Open'; sleep 6; fact bouton-ouvrir-ouvre "$(same "$(front)" 1)"; shot bouton-ouvrir
 fact quoi-de-neuf-absent "$(no "$(sees 'Quoi de neuf')")"
 adb shell input keyevent 3; sleep 2; adb shell monkey -p "$pkg" -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1; sleep 5; fact icone-ouvre "$(same "$(front)" 1)"
-tap 'Réglages'; sleep 2; shot reglages-apres; fact ecran-des-reglages-vu "$(sees 'Exceptions')"; tap 'Exceptions'; sleep 3; shot exceptions-apres; fact reglages-conserves "$(sees 'exemple.fr')"; accueil; newest=yes
+tap 'Réglages'; sleep 2; shot reglages-apres; fact ecran-des-reglages-vu "$(sees 'Exceptions')"; fact reglages-conserves "$(sees 'Désactivées')"
 # A long outage: only the backup service is left, and it recognises far fewer threats. The interface must say so, then take it back.
 shows() { adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; if adb exec-out cat /sdcard/ui.xml | grep -qF "$1"; then echo yes; else echo no; fi; }
-adb shell iptables -I OUTPUT -d 1.1.1.2 -j DROP; adb shell iptables -I OUTPUT -d 1.0.0.2 -j DROP; open; accueil; from=$SECONDS; weak=no
+adb shell iptables -I OUTPUT -d 1.1.1.2 -j DROP; adb shell iptables -I OUTPUT -d 1.0.0.2 -j DROP; open; tap "Accueil"; from=$SECONDS; weak=no
 for i in $(seq 1 24); do resolves "s$i-$RANDOM.wikipedia.org" > /dev/null; weak="$(shows "moins bien bloqu")"; [ "$weak" = yes ] && break; sleep 5; done
-echo "SECOURS_ANNONCE $weak secondes=$((SECONDS-from))"; through secours-annonce-sur-l-accueil "$weak"; shot secours-accueil; tap "Réglages"; sleep 2; through secours-annonce-dans-les-reglages "$(shows "Moins bien bloqu")"; shot secours-reglages; accueil
+echo "SECOURS_ANNONCE $weak secondes=$((SECONDS-from))"; through secours-annonce-sur-l-accueil "$weak"; shot secours-accueil; tap "Réglages"; sleep 2; through secours-annonce-dans-les-reglages "$(shows "Moins bien bloqu")"; shot secours-reglages; tap "Accueil"
 adb shell iptables -D OUTPUT -d 1.1.1.2 -j DROP; adb shell iptables -D OUTPUT -d 1.0.0.2 -j DROP; back=no
-for i in $(seq 1 20); do resolves "r$i-$RANDOM.wikipedia.org" > /dev/null; back="$(shows "vous protège")"; [ "$back" = yes ] && break; sleep 4; done; fact secours-retire-des-le-retour "$back"
+for i in $(seq 1 20); do resolves "r$i-$RANDOM.wikipedia.org" > /dev/null; back="$(shows "Tout fonctionne")"; [ "$back" = yes ] && break; sleep 4; done; fact secours-retire-des-le-retour "$back"
 sleep 15; fact ancien-fichier-nettoye "$(same "$(stored)" 0)"
 if [ -n "$rotation" ]; then
   # The public host still serves the list of the previous key: it must be refused without losing the new one.
-  accueil; sleep 2; shot accueil-apres; search; sleep 25; shot recherche-hote-precedent; adb logcat -d | grep -ci 'fr.pepouz.app.*RefreshJob'; fact recherche-faite "$(sees 'vérifié aujourd')"; names hote-encore-ancien apres
+  tap 'Accueil'; sleep 2; shot accueil-apres; tap 'Réglages'; sleep 2; tap 'Mises à jour'; sleep 25; shot recherche-hote-precedent; adb logcat -d | grep -ci 'fr.pepouz.app.*RefreshJob'; fact recherche-faite "$(sees 'vérifié aujourd')"; names hote-encore-ancien apres
   adb reboot; sleep 25; adb wait-for-device; for i in $(seq 1 90); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; fact protection-revenue-apres-redemarrage "$(tunnel 45)"; sleep 10; names apres-redemarrage apres
 fi
